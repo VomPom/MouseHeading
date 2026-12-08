@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <path id="tile" d="M302 96h420c145 0 206 61 206 206v420c0 145-61 206-206 206H302C157 928 96 867 96 722V302C96 157 157 96 302 96Z"/>
+    <clipPath id="tile-clip"><use href="#tile"/></clipPath>
+    <linearGradient id="background" x1="0" x2="1" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#325b9d"/>
+      <stop offset=".54" stop-color="#202b60"/>
+      <stop offset="1" stop-color="#101732"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#3dd7d3" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#3dd7d3" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" x2=".8" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#c5e0ff" stop-opacity=".62"/>
+      <stop offset=".5" stop-color="#91aeff" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#9aebf4" stop-opacity=".3"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" x2="1" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#547fbc"/>
+      <stop offset=".5" stop-color="#2c467b"/>
+      <stop offset="1" stop-color="#202e57"/>
+    </linearGradient>
+    <linearGradient id="porcelain" x1="0" x2=".5" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#c4dcff"/>
+    </linearGradient>
+    <linearGradient id="mint" x1="0" x2=".7" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#d5fff3"/>
+      <stop offset="1" stop-color="#59e9d8"/>
+    </linearGradient>
+    <filter id="shadow" x="-.15" y="-.15" width="1.3" height="1.35">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+
+  <use href="#tile" transform="translate(0 13)" fill="#101732" opacity=".4" filter="url(#shadow)"/>
+  <g clip-path="url(#tile-clip)">
+    <use href="#tile" fill="url(#background)"/>
+    <ellipse cx="695" cy="650" rx="415" ry="354" fill="url(#glow)"/>
+    <use href="#tile" fill="none" stroke="url(#rim)" stroke-width="8"/>
+  </g>
+
+  <path d="M551 620v81m-77 0h154" fill="none" stroke="#bfd8fc" stroke-width="33" stroke-linecap="round"/>
+  <rect x="352" y="319" width="398" height="306" rx="46" fill="url(#glass)" stroke="url(#porcelain)" stroke-width="34"/>
+
+  <path d="M244 358c37 0 63 23 63 55 0 13-3 23-6 34l-27 170c-3 20-16 30-34 27-17-2-26-16-23-33l21-129c-33 4-59-12-66-38-11-40 24-86 72-86Z" fill="url(#porcelain)"/>
+  <ellipse cx="211" cy="425" rx="20" ry="12" transform="rotate(-16 211 425)" fill="#2a487a"/>
+
+  <path d="m640 477 184 151-75 9 37 74-43 21-37-74-52 55Z" fill="url(#mint)" stroke="#1b2b4d" stroke-width="20" stroke-linejoin="round" paint-order="stroke fill"/>
+</svg>

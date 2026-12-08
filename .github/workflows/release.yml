@@ -1,0 +1,170 @@
+# 在 Actions 页面手动运行。填写标签和说明后，分别打出 Apple 芯片与 Intel 包并发布到 Release。
+name: Release
+run-name: Release ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 版本标签，例如 v0.1.0 或 v0.2.0-beta.1
+        required: true
+        type: string
+      description:
+        description: Release 说明。换行写成 \n
+        required: true
+        type: string
+      prerelease:
+        description: 标为预发布
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Check tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate tag and description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          NOTES: ${{ inputs.description }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::标签格式应为 v主版本.次版本.修订号，例如 v0.1.0 或 v0.2.0-beta.1"
+            exit 1
+          fi
+          if [[ -z "${NOTES//[[:space:]]/}" ]]; then
+            echo "::error::请填写 Release 说明"
+            exit 1
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG 已经存在"
+            exit 1
+          fi
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: prepare
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Apple silicon
+            arch: arm64
+            triple: arm64-apple-macosx14.0
+            asset: MouseHeading-apple-silicon.zip
+          - name: Intel
+            arch: x86_64
+            triple: x86_64-apple-macosx14.0
+            asset: MouseHeading-intel.zip
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Test
+        if: matrix.arch == 'arm64'
+        run: swift test
+
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+          TRIPLE: ${{ matrix.triple }}
+        run: swift build -c release --triple "$TRIPLE" --product MouseHeading
+
+      - name: Package app
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+          TAG: ${{ inputs.tag }}
+          ARCH: ${{ matrix.arch }}
+          TRIPLE: ${{ matrix.triple }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          set -euo pipefail
+          bin_dir=$(swift build -c release --triple "$TRIPLE" --product MouseHeading --show-bin-path | tail -n 1)
+          bin="$bin_dir/MouseHeading"
+          actual=$(lipo -info "$bin" | awk '{print $NF}')
+          if [[ "$actual" != "$ARCH" ]]; then
+            echo "::error::期望架构 $ARCH，实际是 $actual ($bin)"
+            exit 1
+          fi
+
+          version="${TAG#v}"
+          stage=$(mktemp -d)
+          app="$stage/MouseHeading.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp "$bin" "$app/Contents/MacOS/MouseHeading"
+          cp App/Info.plist "$app/Contents/Info.plist"
+          cp App/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+          chmod +x "$app/Contents/MacOS/MouseHeading"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" "$app/Contents/Info.plist"
+          codesign --force --sign - "$app"
+          codesign --verify --strict "$app"
+
+          mkdir -p dist
+          ditto -c -k --norsrc --keepParent "$app" "dist/$ASSET"
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          NOTES: ${{ inputs.description }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          printf '%b\n' "$NOTES" > release-notes.md
+          cat >> release-notes.md <<'EOF'
+
+          ## 下载
+
+          - `MouseHeading-apple-silicon.zip`：Apple 芯片（M 系列）
+          - `MouseHeading-intel.zip`：Intel 芯片
+
+          解压后把 `MouseHeading.app` 放进「应用程序」。这个应用没有经过 Apple 公证，第一次打开时 macOS 会提示无法验证开发者。右键点击应用 → 打开 → 打开，或者执行一次：
+
+          ```bash
+          xattr -d com.apple.quarantine /Applications/MouseHeading.app
+          ```
+
+          第一次打开时允许「运动与健身」。光标要能跳过去，还要在「系统设置 → 隐私与安全性 → 辅助功能」里打开「转头跳屏」。
+          EOF
+
+          args=(
+            release create "$TAG"
+            dist/MouseHeading-apple-silicon.zip
+            dist/MouseHeading-intel.zip
+            --repo "$GITHUB_REPOSITORY"
+            --title "转头跳屏 $TAG"
+            --target "$GITHUB_SHA"
+            --notes-file release-notes.md
+          )
+          if [[ "$PRERELEASE" == "true" ]]; then
+            args+=(--prerelease)
+          fi
+          gh "${args[@]}"
