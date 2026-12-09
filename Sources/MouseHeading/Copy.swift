@@ -195,6 +195,15 @@ enum Copy {
         )
     }
 
+    static func hoppingHandsBusy(language: Language? = nil) -> String {
+        pick(
+            language,
+            "跳屏开着。正在使用键盘或鼠标，先不跳。",
+            "跳屏開著。正在使用鍵盤或滑鼠，先不跳。",
+            "Hopping is on. The keyboard or mouse is in use, so the pointer stays."
+        )
+    }
+
     static func yaw(_ value: String, language: Language? = nil) -> String {
         pick(language, "左右 \(value)", "左右 \(value)", "Left/right \(value)")
     }
@@ -525,9 +534,9 @@ enum Copy {
     static func headphonesDisconnected(language: Language? = nil) -> String {
         pick(
             language,
-            "耳机已断开。重连后看向正前方的屏幕，再定一次零点。",
-            "耳機已斷線。重新連線後看向正前方的螢幕，再定一次零點。",
-            "Headphones disconnected. After they reconnect, look at the front display and set zero again."
+            "耳机已断开。戴上后会按原来的零点继续。",
+            "耳機已斷線。戴上後會按原來的零點繼續。",
+            "Headphones disconnected. They keep the previous zero when you put them back on."
         )
     }
 

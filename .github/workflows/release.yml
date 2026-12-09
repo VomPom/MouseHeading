@@ -105,7 +105,9 @@ jobs:
           chmod +x "$app/Contents/MacOS/MouseHeading"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" "$app/Contents/Info.plist"
-          codesign --force --sign - "$app"
+          codesign --force --sign - --identifier com.mouseheading.app \
+            -r '=designated => identifier "com.mouseheading.app"' \
+            "$app"
           codesign --verify --strict "$app"
 
           mkdir -p dist

@@ -36,7 +36,7 @@ enum HeadSituation: Equatable {
 final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
     var onSample: ((HeadSample) -> Void)?
 
-    private let manager = CMHeadphoneMotionManager()
+    private var manager = CMHeadphoneMotionManager()
     private var reference: CMAttitude?
     /// 头停着的时候留下的姿态，只保留大约一个停稳时长。
     private var recent: [(time: TimeInterval, attitude: CMAttitude)] = []
@@ -44,6 +44,12 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
     private var smoothPitch = 0.0
     private var smoothRoll = 0.0
     private var connected = false
+    /// 断开或重新开流时加一，用来作废还没执行的重试。
+    private var streamAttempt = 0
+    /// 自己调用 stop 也会触发断开回调。这段时间内的断开不当成用户摘了耳机。
+    private var ignoreDisconnectUntil = Date.distantPast
+    private var lastMotionTime: Date?
+    private var recoveries = 0
 
     private(set) var calibrated = false
 
@@ -52,13 +58,14 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
         manager.startConnectionStatusUpdates()
         if manager.isDeviceMotionAvailable {
             connected = true
-            startStreamIfAvailable()
+            beginStream()
         }
         emit(situation: authorizationSituation())
     }
 
     func stop() {
-        manager.stopDeviceMotionUpdates()
+        streamAttempt += 1
+        stopMotionUpdates()
         manager.stopConnectionStatusUpdates()
     }
 
@@ -94,28 +101,96 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
     }
 
     func headphoneMotionManagerDidConnect(_ manager: CMHeadphoneMotionManager) {
-        connected = true
-        if manager.isDeviceMotionAvailable {
-            startStreamIfAvailable()
-            emit(situation: authorizationSituation())
-        } else {
-            emit(situation: .noTracking)
+        DispatchQueue.main.async { [weak self] in
+            self?.handleConnect()
         }
     }
 
     func headphoneMotionManagerDidDisconnect(_ manager: CMHeadphoneMotionManager) {
+        DispatchQueue.main.async { [weak self] in
+            self?.handleDisconnect()
+        }
+    }
+
+    private func handleConnect() {
+        connected = true
+        recoveries = 0
+        // 会话还在就不要停掉再开。停掉会换掉姿态坐标系，原来的零点就对不上。
+        if manager.isDeviceMotionActive {
+            emit(situation: authorizationSituation())
+            scheduleRecovery(attempt: streamAttempt)
+            return
+        }
+        beginStream()
+    }
+
+    private func handleDisconnect() {
+        // 摘下耳机只暂停。零点留着，戴上后不用再定一次。
+        guard Date() >= ignoreDisconnectUntil else { return }
+        streamAttempt += 1
         connected = false
-        calibrated = false
-        reference = nil
         recent.removeAll()
-        smoothYaw = 0
-        smoothPitch = 0
-        smoothRoll = 0
+        lastMotionTime = nil
         emit(situation: .disconnected)
     }
 
-    private func startStreamIfAvailable() {
-        guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
+    /// 刚连上时头部追踪可能还没就绪，隔一小段再试。断开会换掉 attempt，这些重试就作废。
+    private func beginStream() {
+        streamAttempt += 1
+        openStream(attempt: streamAttempt, remaining: 8)
+        scheduleRecovery(attempt: streamAttempt)
+    }
+
+    private func openStream(attempt: Int, remaining: Int) {
+        guard attempt == streamAttempt, connected else { return }
+        if manager.isDeviceMotionAvailable {
+            restartMotionUpdates()
+            emit(situation: authorizationSituation())
+            return
+        }
+        guard remaining > 0 else {
+            emit(situation: .noTracking)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.openStream(attempt: attempt, remaining: remaining - 1)
+        }
+    }
+
+    private func scheduleRecovery(attempt: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            guard let self, attempt == self.streamAttempt, self.connected else { return }
+            let quiet = self.lastMotionTime.map { Date().timeIntervalSince($0) > 1 } ?? true
+            guard quiet, self.recoveries < 2 else { return }
+            self.recoveries += 1
+            self.replaceManager()
+        }
+    }
+
+    /// 同一个管理器停掉再开会收不到数据。换一个新的，相当于重新打开应用时的那次启动。
+    private func replaceManager() {
+        ignoreDisconnectUntil = Date().addingTimeInterval(1.5)
+        manager.delegate = nil
+        manager.stopDeviceMotionUpdates()
+        manager.stopConnectionStatusUpdates()
+        let fresh = CMHeadphoneMotionManager()
+        manager = fresh
+        fresh.delegate = self
+        fresh.startConnectionStatusUpdates()
+        beginStream()
+    }
+
+    private func stopMotionUpdates() {
+        ignoreDisconnectUntil = Date().addingTimeInterval(1.5)
+        if manager.isDeviceMotionActive {
+            manager.stopDeviceMotionUpdates()
+        }
+    }
+
+    private func restartMotionUpdates() {
+        stopMotionUpdates()
+        guard manager.isDeviceMotionAvailable else { return }
+        lastMotionTime = nil
         manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, error in
             guard let self else { return }
             if let error {
@@ -123,7 +198,9 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
                 return
             }
             guard let motion else { return }
+            self.lastMotionTime = Date()
             self.connected = true
+            self.recoveries = 0
             self.ingest(motion)
         }
     }

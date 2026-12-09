@@ -19,7 +19,7 @@ The idea comes from two apps: [DisplayHop](https://displayhop.com/) sends the po
 ## How it hops
 
 1. **Calibrate.** Sit where you usually sit, look at each display in turn, and save the head angle. The front display is the zero. Every other display is saved relative to it.
-2. **Look over.** It decides you are looking at a display only after you hold still for about half a second. It does not hop while your head is still turning.
+2. **Look over.** It decides you are looking at a display only after you hold still for about half a second. It does not hop while your head is still turning, or while you are typing, clicking, dragging, or scrolling.
 3. **The pointer goes.** It appears at the center of that display's visible area. If it is already on that display, it does not hop again.
 
 ## While you use it
@@ -27,9 +27,10 @@ The idea comes from two apps: [DisplayHop](https://displayhop.com/) sends the po
 - Displays can sit side by side or be stacked. Each display stores the horizontal and vertical angle from when you looked at it.
 - Once the pointer is on a display, it leaves only when your head is clearly closer to another one, so it does not jump back and forth between two displays.
 - After a hop, it will not hop again for about 0.75 seconds.
+- It does not hop while you are typing, clicking, dragging, or scrolling. After you stop, it waits about a second before it hops.
 - You can turn off "Move the pointer when you turn" in the menu.
-- If the headphones disconnect, or you move your chair, look at the front display and choose "Set zero on the front display". The other displays keep the angles saved last time.
-- While the front display is still connected, an unplugged display is removed from the calibration. If the front display is gone, the whole calibration is discarded. When a new display is connected, the menu says how many are not calibrated yet. Run "Calibrate displays…" again.
+- If you move your chair, or the direction is off after the headphones reconnect, look at the front display and choose "Set zero on the front display". Taking the headphones off and putting them back on keeps the previous zero. The other displays keep the angles saved last time.
+- An unplugged display leaves the hop until you plug it back in. Its angle stays saved. The same display keeps that angle even if macOS gives it a new number. A display the app has not seen before shows up in the menu as not calibrated yet.
 - The app appears only in the menu bar.
 
 ## Requirements
@@ -98,6 +99,6 @@ Xcode is required. The script builds the app, signs it for local debugging, and 
 
 **The menu keeps waiting for headphones.** The headphones must be connected to this Mac and worn on your head before there is head data. If they are connected only to a phone, the Mac receives nothing. The model also has to support head tracking.
 
-**The zero is off after a disconnect, or after you turn your chair.** Look at the front display and choose "Set zero on the front display".
+**The direction is off.** If you turned your chair, or it is off after reconnecting, look at the front display and choose "Set zero on the front display". Taking the headphones off and putting them back on does not require a new zero each time.
 
-**A display was removed, added, or rearranged.** If the front display is gone, calibrate again. If an extra display has not been saved, the menu says how many are not calibrated yet. Open "Calibrate displays…" again.
+**A display was removed, added, or rearranged.** Plugging the same display back in uses the saved angle. If the display is new, or the front display was replaced by a different one, the menu says how many are not calibrated yet. Open "Calibrate displays…" again. Angles that were already deleted cannot be recovered. After the next calibration, they stay.

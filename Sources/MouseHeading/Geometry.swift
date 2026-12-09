@@ -6,6 +6,9 @@ struct LayoutScreen: Equatable, Identifiable {
     var frame: CGRect
     var visibleFrame: CGRect
     var name: String
+    var vendor: UInt32 = 0
+    var model: UInt32 = 0
+    var serial: UInt32 = 0
 }
 
 struct DiagramRect: Equatable, Identifiable {

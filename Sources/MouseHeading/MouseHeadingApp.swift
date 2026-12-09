@@ -35,6 +35,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         false
     }
 
+    func popoverWillShow(_ notification: Notification) {
+        model.refreshAccessibility()
+        guard let host = popover?.contentViewController as? NSHostingController<MenuPanel> else { return }
+        // 弹出面板关掉时，SwiftUI 不会重画。每次打开都换一份视图，才能读到刚才的权限结果。
+        host.rootView = MenuPanel(model: model)
+    }
+
+    func popoverDidShow(_ notification: Notification) {
+        model.refreshAccessibility()
+        fitPopover()
+    }
+
     func popoverDidClose(_ notification: Notification) {
         closedPopoverAt = Date()
     }
@@ -69,8 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         // 点状态栏按钮时，系统会先把弹出面板关掉，再把这次点击交给按钮。刚关掉就不要马上再打开。
         if Date().timeIntervalSince(closedPopoverAt) < 0.25 { return }
-        let size = hostSize()
-        popover.contentSize = size
+        model.refreshAccessibility()
+        fitPopover()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
@@ -80,12 +92,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         button.toolTip = Copy.appName()
     }
 
-    private func hostSize() -> NSSize {
-        guard let host = popover?.contentViewController else {
-            return NSSize(width: 360, height: 420)
-        }
+    private func fitPopover() {
+        guard let host = popover?.contentViewController else { return }
+        host.view.layoutSubtreeIfNeeded()
         let fitted = host.view.fittingSize
         let height = min(max(fitted.height, 220), 720)
-        return NSSize(width: 360, height: height > 1 ? height : 420)
+        popover?.contentSize = NSSize(width: 360, height: height > 1 ? height : 420)
     }
 }

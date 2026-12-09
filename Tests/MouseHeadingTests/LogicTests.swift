@@ -93,6 +93,9 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(Copy.screen(.front, language: .english), "Front display")
         XCTAssertEqual(Copy.screen(.left, displayName: "DELL", language: .english), "Display on the left (DELL)")
         XCTAssertEqual(Copy.screen(.left, displayName: "DELL", language: .simplified), "左边的屏幕（DELL）")
+        XCTAssertTrue(Copy.hoppingHandsBusy(language: .simplified).contains("键盘"))
+        XCTAssertTrue(Copy.hoppingHandsBusy(language: .traditional).contains("鍵盤"))
+        XCTAssertTrue(Copy.hoppingHandsBusy(language: .english).contains("keyboard"))
         XCTAssertTrue(Copy.hoppingMissing(1, language: .english).contains("1 display"))
         XCTAssertTrue(Copy.hoppingMissing(2, language: .english).contains("2 displays"))
         XCTAssertNotEqual(Copy.appName(language: .english), Copy.appName(language: .simplified))
@@ -163,6 +166,36 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(matcher.feed(yaw: 20, pitch: 0, speed: 0, time: 4.4, poses: poses), 2)
     }
 
+    func testHandsBusyCancelsTheDwellButKeepsTheCurrentDisplay() {
+        var matcher = HopMatcher()
+        let poses = [
+            ScreenPose(displayID: 1, yaw: 0, pitch: 0),
+            ScreenPose(displayID: 2, yaw: 30, pitch: 0),
+        ]
+        XCTAssertNil(matcher.feed(yaw: 0, pitch: 0, speed: 0, time: 0, poses: poses))
+        XCTAssertEqual(matcher.feed(yaw: 0, pitch: 0, speed: 0, time: 0.4, poses: poses), 1)
+
+        XCTAssertNil(matcher.feed(yaw: 30, pitch: 0, speed: 0, time: 2, poses: poses))
+        XCTAssertNil(matcher.feed(yaw: 30, pitch: 0, speed: 0, time: 2.2, poses: poses, handsBusy: true))
+        XCTAssertEqual(matcher.activeID, 1)
+        XCTAssertNil(matcher.feed(yaw: 30, pitch: 0, speed: 0, time: 2.3, poses: poses))
+        XCTAssertNil(matcher.feed(yaw: 30, pitch: 0, speed: 0, time: 2.6, poses: poses))
+        XCTAssertEqual(matcher.feed(yaw: 30, pitch: 0, speed: 0, time: 2.7, poses: poses), 2)
+    }
+
+    func testBusyHandsAreNotASettledAim() {
+        let matcher = HopMatcher()
+        let poses = [ScreenPose(displayID: 1, yaw: 0, pitch: 0)]
+        XCTAssertEqual(matcher.aimedID(yaw: 0, pitch: 0, speed: 0, poses: poses), 1)
+        XCTAssertNil(matcher.aimedID(yaw: 0, pitch: 0, speed: 0, poses: poses, handsBusy: true))
+    }
+
+    func testRecentPointerUseBlocksAHop() {
+        XCTAssertFalse(InputQuiet.isBusy(lastInput: nil, now: 5))
+        XCTAssertTrue(InputQuiet.isBusy(lastInput: 1, now: 1 + HeadTuning.inputQuiet - 0.01))
+        XCTAssertFalse(InputQuiet.isBusy(lastInput: 1, now: 1 + HeadTuning.inputQuiet))
+    }
+
     func testHopIntervalBlocksASecondJump() {
         var matcher = HopMatcher()
         let poses = [
@@ -194,6 +227,54 @@ final class LogicTests: XCTestCase {
         let usable = CalibrationHealth.usable(stored, screens: withoutSide)
         XCTAssertEqual(usable?.poses.map(\.displayID), [1])
         XCTAssertEqual(CalibrationHealth.uncalibratedIDs(usable, screens: withoutSide), [3])
+        XCTAssertEqual(CalibrationHealth.rebind(stored, screens: withoutSide).poses.map(\.displayID), [1, 2])
+    }
+
+    func testReplugRestoresTheAngleWhenTheDisplayNumberChanges() {
+        var side = ScreenPose(displayID: 2, yaw: 20, pitch: -4)
+        side.name = "DELL"
+        side.width = 1200
+        side.height = 800
+        side.vendor = 4268
+        side.model = 16654
+        side.serial = 99
+        let stored = StoredCalibration(
+            zeroDisplayID: 1,
+            poses: [
+                ScreenPose(displayID: 1, yaw: 0, pitch: 0, name: "Built-in", width: 1000, height: 800),
+                side,
+            ]
+        )
+        var returned = screen(8, CGRect(x: 1000, y: 0, width: 1200, height: 800), name: "DELL")
+        returned.vendor = 4268
+        returned.model = 16654
+        returned.serial = 99
+        let screens = [
+            screen(1, CGRect(x: 0, y: 0, width: 1000, height: 800), name: "Built-in"),
+            returned,
+        ]
+        let rebound = CalibrationHealth.rebind(stored, screens: screens)
+        XCTAssertEqual(rebound.poses.map(\.displayID), [1, 8])
+        XCTAssertEqual(rebound.poses[1].yaw, 20)
+        XCTAssertEqual(CalibrationHealth.usable(stored, screens: screens)?.poses.map(\.displayID), [1, 8])
+        XCTAssertEqual(CalibrationHealth.uncalibratedIDs(rebound, screens: screens), [])
+    }
+
+    func testSameNameWithoutASerialRestoresWhenOnlyOneDisplayMatches() {
+        let stored = StoredCalibration(
+            zeroDisplayID: 1,
+            poses: [
+                ScreenPose(displayID: 1, yaw: 0, pitch: 0, name: "Built-in", width: 800, height: 600),
+                ScreenPose(displayID: 2, yaw: 15, pitch: 0, name: "Sidecar", width: 800, height: 600),
+            ]
+        )
+        let screens = [
+            screen(1, CGRect(x: 0, y: 0, width: 800, height: 600), name: "Built-in"),
+            screen(5, CGRect(x: 800, y: 0, width: 800, height: 600), name: "Sidecar"),
+        ]
+        let rebound = CalibrationHealth.rebind(stored, screens: screens)
+        XCTAssertEqual(rebound.poses.map(\.displayID), [1, 5])
+        XCTAssertEqual(rebound.poses[1].yaw, 15)
     }
 
     func testDirectionAgreesWithTheSideOfTheScreen() {

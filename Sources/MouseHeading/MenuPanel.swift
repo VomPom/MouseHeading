@@ -37,9 +37,10 @@ struct MenuPanel: View {
             if let calibration = model.calibration, !calibration.poses.isEmpty {
                 Divider()
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(calibration.poses, id: \.displayID) { pose in
+                    ForEach(calibration.poses.filter { pose in model.displays.contains { $0.id == pose.displayID } }, id: \.displayID) { pose in
                         HStack {
                             Text(model.phrases[pose.displayID] ?? Copy.screenWord())
+                                .font(.callout)
                                 .lineLimit(1)
                             Spacer(minLength: 8)
                             Text("\(AngleFormat.signed(pose.yaw)) / \(AngleFormat.signed(pose.pitch))")
@@ -48,40 +49,49 @@ struct MenuPanel: View {
                         }
                     }
                 }
-                Button(Copy.clearCalibration(), role: .destructive) {
+                Button(Copy.clearCalibration()) {
                     confirmingClear = true
                 }
-                .buttonStyle(.borderless)
-                .font(.callout)
+                .buttonStyle(MenuTextButtonStyle(font: .body))
             }
 
             if !model.accessibilityTrusted {
                 Button(Copy.allowAccessibility(), action: model.requestAccessibility)
-                    .buttonStyle(.borderless)
-                    .font(.callout)
+                    .buttonStyle(MenuTextButtonStyle(font: .body))
             }
 
             Divider()
             HStack {
                 Text(Copy.language())
                 Spacer(minLength: 8)
-                Picker(Copy.language(), selection: Binding(
-                    get: { model.languagePreference },
-                    set: { model.setLanguage($0) }
-                )) {
+                Menu {
                     ForEach(Copy.Preference.allCases, id: \.self) { preference in
-                        Text(preference.title).tag(preference)
+                        Button {
+                            model.setLanguage(preference)
+                        } label: {
+                            if preference == model.languagePreference {
+                                Label(preference.title, systemImage: "checkmark")
+                            } else {
+                                Text(preference.title)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(model.languagePreference.title)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
                     }
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
+                .buttonStyle(.borderedProminent)
+                .tint(.blue)
                 .fixedSize()
             }
 
             Divider()
             Button(Copy.quit()) { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
-                .buttonStyle(.borderless)
+                .buttonStyle(MenuTextButtonStyle())
         }
         .padding(14)
         .frame(width: 360, alignment: .leading)
@@ -92,5 +102,17 @@ struct MenuPanel: View {
         } message: {
             Text(Copy.clearCalibrationMessage())
         }
+    }
+}
+
+/// 菜单里的文字按钮。可用时用主文字色，深色菜单里就是白字。
+private struct MenuTextButtonStyle: ButtonStyle {
+    var font: Font = .callout
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(font)
+            .foregroundStyle(Color.primary)
+            .opacity(configuration.isPressed ? 0.55 : 1)
     }
 }

@@ -50,6 +50,11 @@ final class AppModel: ObservableObject {
     private var crosshairOn: UInt32?
     private var pointerFailed = false
     private var screenObserver: NSObjectProtocol?
+    private var inputMonitors: [Any] = []
+    private var lastInputTime: TimeInterval?
+    private var cursorAnchor: CGPoint?
+    /// 自己把光标送过去的落点。下一次采样看到这个位移时，不当成用户在动鼠标。
+    private var ownWarp: (point: CGPoint, time: TimeInterval)?
 
     init(store: CalibrationStore = CalibrationStore()) {
         self.store = store
@@ -61,7 +66,7 @@ final class AppModel: ObservableObject {
         languagePreference = store.languagePreference
         Copy.setPreference(languagePreference)
         hoppingEnabled = store.hoppingEnabled
-        accessibilityTrusted = AXIsProcessTrusted()
+        accessibilityTrusted = Pointer.isTrusted(fresh: true)
         displays = DisplayReader.snapshot()
         if let loaded = store.load() {
             applyLoaded(loaded)
@@ -72,6 +77,7 @@ final class AppModel: ObservableObject {
             }
         }
         tracker.start()
+        installInputMonitors()
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
@@ -111,11 +117,11 @@ final class AppModel: ObservableObject {
 
     func requestAccessibility() {
         Pointer.requestAccessibility()
-        accessibilityTrusted = AXIsProcessTrusted()
+        accessibilityTrusted = Pointer.isTrusted(fresh: true)
     }
 
     func refreshAccessibility() {
-        accessibilityTrusted = AXIsProcessTrusted()
+        accessibilityTrusted = Pointer.isTrusted(fresh: true)
     }
 
     func beginFullWizard() {
@@ -365,8 +371,11 @@ final class AppModel: ObservableObject {
 
     private func ingest(_ sample: HeadSample) {
         self.sample = sample
+        if let time = sample.timestamp {
+            notePointerMovement(at: time)
+        }
         if wizard?.verifying == true {
-            accessibilityTrusted = AXIsProcessTrusted()
+            accessibilityTrusted = Pointer.isTrusted()
         }
         considerAutoCapture()
         considerHop()
@@ -457,12 +466,16 @@ final class AppModel: ObservableObject {
                 self.wizard = wizard
                 return
             }
-            wizard.captured = [ScreenPose(displayID: wizard.order[0], yaw: 0, pitch: 0)]
+            wizard.captured = [stamped(ScreenPose(displayID: wizard.order[0], yaw: 0, pitch: 0))]
         } else {
             let averaged = PoseAverage.mean(yaw: stillYaw, pitch: stillPitch)
             let id = wizard.order[wizard.index]
             wizard.captured.append(
-                ScreenPose(displayID: id, yaw: averaged?.yaw ?? sample.yaw, pitch: averaged?.pitch ?? sample.pitch)
+                stamped(ScreenPose(
+                    displayID: id,
+                    yaw: averaged?.yaw ?? sample.yaw,
+                    pitch: averaged?.pitch ?? sample.pitch
+                ))
             )
         }
 
@@ -517,17 +530,84 @@ final class AppModel: ObservableObject {
             pitch: sample.pitch,
             speed: sample.rotationSpeed,
             time: time,
-            poses: poses
+            poses: poses,
+            handsBusy: handsBusy
         ) else { return }
         guard let screen = displays.first(where: { $0.id == hopID }) else { return }
         if Geometry.displayID(at: NSEvent.mouseLocation, screens: displays) == hopID {
             pointerFailed = false
             return
         }
-        pointerFailed = !Pointer.jump(to: screen, among: displays)
-        if !pointerFailed {
-            lastHopID = hopID
+        let moved = Pointer.jump(to: screen, among: displays)
+        pointerFailed = !moved
+        guard moved else { return }
+        lastHopID = hopID
+        ownWarp = (point: CGPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY), time: time)
+    }
+
+    private var handsBusy: Bool {
+        guard let time = sample.timestamp else { return false }
+        return InputQuiet.isBusy(lastInput: lastInputTime, now: time)
+    }
+
+    private func installInputMonitors() {
+        let mask: NSEvent.EventTypeMask = [
+            .keyDown,
+            .flagsChanged,
+            .leftMouseDown,
+            .rightMouseDown,
+            .otherMouseDown,
+            .scrollWheel,
+        ]
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            self?.noteInputFromMonitor(at: event.timestamp)
+        }) {
+            inputMonitors.append(monitor)
         }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            self?.noteInputFromMonitor(at: event.timestamp)
+            return event
+        }) {
+            inputMonitors.append(monitor)
+        }
+    }
+
+    private nonisolated func noteInputFromMonitor(at time: TimeInterval) {
+        let apply = { @MainActor [weak self] in
+            self?.noteInput(at: time)
+        }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(apply)
+        } else {
+            Task { await apply() }
+        }
+    }
+
+    private func noteInput(at time: TimeInterval) {
+        if let lastInputTime, time <= lastInputTime { return }
+        lastInputTime = time
+    }
+
+    /// 光标自己挪了、或按钮还按着，都算正在用鼠标。跳屏造成的那一下位移不算。
+    private func notePointerMovement(at time: TimeInterval) {
+        let point = NSEvent.mouseLocation
+        if NSEvent.pressedMouseButtons != 0 {
+            noteInput(at: time)
+        }
+        if let ownWarp,
+           time - ownWarp.time < 0.5,
+           hypot(point.x - ownWarp.point.x, point.y - ownWarp.point.y) <= 8 {
+            cursorAnchor = point
+            self.ownWarp = nil
+            return
+        }
+        guard let anchor = cursorAnchor else {
+            cursorAnchor = point
+            return
+        }
+        guard hypot(point.x - anchor.x, point.y - anchor.y) >= HeadTuning.cursorMove else { return }
+        cursorAnchor = point
+        noteInput(at: time)
     }
 
     private func updateWizardCopy() {
@@ -615,7 +695,8 @@ final class AppModel: ObservableObject {
                 yaw: sample.yaw,
                 pitch: sample.pitch,
                 speed: sample.rotationSpeed,
-                poses: wizard.captured
+                poses: wizard.captured,
+                handsBusy: handsBusy
             )
         } else {
             next = nil
@@ -693,26 +774,23 @@ final class AppModel: ObservableObject {
 
     private func reconcileCalibration() {
         guard let calibration else { return }
-        if let usable = CalibrationHealth.usable(calibration, screens: displays) {
-            if usable != calibration {
-                self.calibration = usable
-                store.save(usable)
-            }
-        } else {
-            self.calibration = nil
-            store.clear()
+        let rebound = CalibrationHealth.rebind(calibration, screens: displays)
+        self.calibration = rebound
+        if rebound != calibration { store.save(rebound) }
+        if CalibrationHealth.usable(rebound, screens: displays) == nil {
             matcher.reset(active: nil)
         }
     }
 
     private func applyLoaded(_ loaded: StoredCalibration) {
-        if let usable = CalibrationHealth.usable(loaded, screens: displays) {
-            calibration = usable
-            if usable != loaded { store.save(usable) }
-        } else {
-            calibration = nil
-            store.clear()
-        }
+        let rebound = CalibrationHealth.rebind(loaded, screens: displays)
+        calibration = rebound
+        if rebound != loaded { store.save(rebound) }
+    }
+
+    private func stamped(_ pose: ScreenPose) -> ScreenPose {
+        guard let screen = displays.first(where: { $0.id == pose.displayID }) else { return pose }
+        return pose.adopting(screen)
     }
 
     private func refreshStatus() {
@@ -744,6 +822,10 @@ final class AppModel: ObservableObject {
         let missing = CalibrationHealth.uncalibratedIDs(calibration, screens: displays)
         if !missing.isEmpty {
             status = Copy.hoppingMissing(missing.count)
+            return
+        }
+        if handsBusy {
+            status = Copy.hoppingHandsBusy()
             return
         }
         if let lastHopID {

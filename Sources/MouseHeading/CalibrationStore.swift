@@ -6,13 +6,44 @@ struct StoredCalibration: Codable, Equatable {
 }
 
 enum CalibrationHealth {
-    /// 零点那块屏幕还在就保留校准，并丢掉已经拔掉的屏幕。零点屏幕不在了就整份作废。
+    /// 把还接着的屏幕对上已保存的角度。编号变了就按序列号，或按名字和尺寸认。认不出的先留着，不删。
+    static func rebind(_ stored: StoredCalibration, screens: [LayoutScreen]) -> StoredCalibration {
+        guard let zeroIndex = stored.poses.firstIndex(where: { $0.displayID == stored.zeroDisplayID }) else {
+            return stored
+        }
+        var poses = stored.poses
+        var claimed = Set<UInt32>()
+
+        for index in poses.indices {
+            guard let screen = screens.first(where: { $0.id == poses[index].displayID }) else { continue }
+            poses[index] = poses[index].adopting(screen)
+            claimed.insert(screen.id)
+        }
+
+        func takeUnique(matching: (ScreenPose, LayoutScreen) -> Bool) {
+            let pending = poses.indices.filter { !claimed.contains(poses[$0].displayID) }
+            for index in pending {
+                let matches = screens.filter { !claimed.contains($0.id) && matching(poses[index], $0) }
+                guard matches.count == 1, let screen = matches.first else { continue }
+                poses[index] = poses[index].adopting(screen)
+                claimed.insert(screen.id)
+            }
+        }
+
+        takeUnique { $0.matchesSerial($1) }
+        takeUnique { $0.matchesNameAndSize($1) }
+
+        return StoredCalibration(zeroDisplayID: poses[zeroIndex].displayID, poses: poses)
+    }
+
+    /// 当前接上、而且正前方那块还在时，可以拿来跳屏的那一份。拔掉的屏幕不在这里，但也不会从存档里删掉。
     static func usable(_ stored: StoredCalibration, screens: [LayoutScreen]) -> StoredCalibration? {
+        let rebound = rebind(stored, screens: screens)
         let ids = Set(screens.map(\.id))
-        guard ids.contains(stored.zeroDisplayID) else { return nil }
-        let poses = stored.poses.filter { ids.contains($0.displayID) }
-        guard poses.contains(where: { $0.displayID == stored.zeroDisplayID }) else { return nil }
-        return StoredCalibration(zeroDisplayID: stored.zeroDisplayID, poses: poses)
+        guard ids.contains(rebound.zeroDisplayID) else { return nil }
+        let poses = rebound.poses.filter { ids.contains($0.displayID) }
+        guard poses.contains(where: { $0.displayID == rebound.zeroDisplayID }) else { return nil }
+        return StoredCalibration(zeroDisplayID: rebound.zeroDisplayID, poses: poses)
     }
 
     static func uncalibratedIDs(_ stored: StoredCalibration?, screens: [LayoutScreen]) -> [UInt32] {
