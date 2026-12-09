@@ -1,0 +1,3 @@
+CFBundleDisplayName = "MouseHeading";
+CFBundleName = "MouseHeading";
+NSMotionUsageDescription = "Uses AirPods head tracking to see which display you are looking at, then moves the pointer there.";

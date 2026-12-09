@@ -35,18 +35,18 @@ struct CalibrationView: View {
 
             if model.showHoldProgress {
                 ProgressView(value: model.holdProgress)
-                    .accessibilityLabel("停稳进度")
+                    .accessibilityLabel(Copy.holdProgress())
             }
 
             HStack {
-                Button("取消", action: model.cancelWizard)
+                Button(Copy.cancel(), action: model.cancelWizard)
                     .keyboardShortcut(.cancelAction)
                 if model.canRedo {
-                    Button("重记上一块", action: model.redoPrevious)
+                    Button(Copy.redoPrevious(), action: model.redoPrevious)
                 }
                 Spacer()
                 if model.showsVerifySave {
-                    Button("保存校准", action: model.saveVerified)
+                    Button(Copy.saveCalibration(), action: model.saveVerified)
                 }
                 Button(model.primaryTitle, action: model.primaryAction)
                     .keyboardShortcut(.defaultAction)
@@ -62,12 +62,12 @@ struct CalibrationView: View {
     private var readout: some View {
         HStack(spacing: 12) {
             if model.sample.connected, model.sample.calibrated {
-                Text("左右 \(AngleFormat.signed(model.sample.yaw))")
-                Text("上下 \(AngleFormat.signed(model.sample.pitch))")
+                Text(Copy.yaw(AngleFormat.signed(model.sample.yaw)))
+                Text(Copy.pitch(AngleFormat.signed(model.sample.pitch)))
             } else if model.sample.connected {
-                Text("已连上耳机")
+                Text(Copy.headphonesConnected())
             } else {
-                Text("没有头部数据")
+                Text(Copy.noHeadData())
             }
             Spacer()
             Text(stillLabel)
@@ -78,8 +78,8 @@ struct CalibrationView: View {
     }
 
     private var stillLabel: String {
-        guard model.sample.timestamp != nil else { return "等待" }
-        return model.sample.rotationSpeed <= HeadTuning.stillSpeed ? "稳定" : "转动中"
+        guard model.sample.timestamp != nil else { return Copy.waiting() }
+        return model.sample.rotationSpeed <= HeadTuning.stillSpeed ? Copy.steady() : Copy.turning()
     }
 }
 
@@ -105,7 +105,7 @@ struct CrosshairView: View {
                     .frame(width: 8, height: 8)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("停稳进度")
+            .accessibilityLabel(Copy.holdProgress())
             .accessibilityValue("\(Int(model.holdProgress * 100))%")
 
             Text(model.crosshairTitle)
@@ -114,7 +114,7 @@ struct CrosshairView: View {
                 .padding(.vertical, 4)
                 .background(.regularMaterial, in: Capsule())
 
-            Button("记下", action: model.primaryAction)
+            Button(Copy.record(), action: model.primaryAction)
                 .disabled(!model.primaryEnabled)
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
@@ -123,7 +123,7 @@ struct CrosshairView: View {
         .padding(12)
         .frame(width: 200, height: 248)
         .background {
-            Button("取消", action: model.cancelWizard)
+            Button(Copy.cancel(), action: model.cancelWizard)
                 .keyboardShortcut(.cancelAction)
                 .opacity(0)
                 .frame(width: 1, height: 1)
@@ -156,7 +156,7 @@ private struct ScreenDiagram: View {
     }
 
     private func diagramItem(_ item: DiagramRect) -> some View {
-        let title = phrases[item.id] ?? "屏幕"
+        let title = phrases[item.id] ?? Copy.screenWord()
         let selected = item.id == highlight
         let canRedo = redo.contains(item.id)
         return RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -191,8 +191,8 @@ private struct ScreenDiagram: View {
     }
 
     private func diagramLabel(title: String, selected: Bool, canRedo: Bool) -> String {
-        if selectable, !selected { return "把\(title)设为正前方" }
-        if canRedo, !selected { return "重记\(title)" }
+        if selectable, !selected { return Copy.setAsFront(title) }
+        if canRedo, !selected { return Copy.redoDisplay(title) }
         return title
     }
 }

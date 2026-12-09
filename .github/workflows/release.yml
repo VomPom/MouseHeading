@@ -101,6 +101,7 @@ jobs:
           cp "$bin" "$app/Contents/MacOS/MouseHeading"
           cp App/Info.plist "$app/Contents/Info.plist"
           cp App/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+          cp -R App/*.lproj "$app/Contents/Resources/"
           chmod +x "$app/Contents/MacOS/MouseHeading"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" "$app/Contents/Info.plist"

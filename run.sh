@@ -12,6 +12,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/debug/MouseHeading "$APP/Contents/MacOS/MouseHeading"
 cp App/Info.plist "$APP/Contents/Info.plist"
 cp App/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp -R App/*.lproj "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
 codesign --verify --strict "$APP"
 rm -rf build/MouseHeading.app

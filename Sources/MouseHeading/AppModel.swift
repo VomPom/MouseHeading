@@ -26,9 +26,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var displays: [LayoutScreen] = []
     @Published private(set) var calibration: StoredCalibration?
     @Published private(set) var hoppingEnabled = true
+    @Published private(set) var languagePreference: Copy.Preference = .system
     @Published private(set) var wizard: Wizard?
-    @Published private(set) var status = "正在等待耳机"
-    @Published private(set) var lastHop: String?
+    @Published private(set) var status = Copy.waitingForHeadphones()
+    var onInterfaceChange: (() -> Void)?
+    private var lastHopID: UInt32?
     @Published private(set) var holdProgress: Double = 0
     @Published private(set) var accessibilityTrusted = false
     @Published private(set) var previewID: UInt32?
@@ -56,6 +58,8 @@ final class AppModel: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+        languagePreference = store.languagePreference
+        Copy.setPreference(languagePreference)
         hoppingEnabled = store.hoppingEnabled
         accessibilityTrusted = AXIsProcessTrusted()
         displays = DisplayReader.snapshot()
@@ -80,6 +84,25 @@ final class AppModel: ObservableObject {
         refreshStatus()
     }
 
+    func setLanguage(_ preference: Copy.Preference) {
+        Copy.setPreference(preference)
+        languagePreference = preference
+        store.languagePreference = preference
+        if sample.situation != .none {
+            sample.note = sample.situation.text
+        }
+        if var wizard, wizard.finished, wizard.mode == .rezero {
+            wizard.instruction = Copy.zeroUpdated()
+            wizard.hint = Copy.zeroUpdatedDetail()
+            self.wizard = wizard
+        } else {
+            updateWizardCopy()
+        }
+        refreshStatus()
+        windows.retitle()
+        onInterfaceChange?()
+    }
+
     func setHopping(_ enabled: Bool) {
         hoppingEnabled = enabled
         store.hoppingEnabled = enabled
@@ -98,7 +121,7 @@ final class AppModel: ObservableObject {
     func beginFullWizard() {
         reloadDisplaysKeepingWizard()
         guard !displays.isEmpty else {
-            status = "没有检测到屏幕。"
+            status = Copy.noDisplays()
             return
         }
         offeredSetup = true
@@ -122,7 +145,7 @@ final class AppModel: ObservableObject {
     func beginRezero() {
         reloadDisplaysKeepingWizard()
         guard sample.connected else {
-            status = "先连上带头部追踪的耳机。"
+            status = Copy.connectHeadphonesFirst()
             return
         }
         guard let calibration, let zero = displays.first(where: { $0.id == calibration.zeroDisplayID }) else {
@@ -221,7 +244,7 @@ final class AppModel: ObservableObject {
         store.clear()
         matcher.reset(active: nil)
         tracker.clearReference()
-        lastHop = nil
+        lastHopID = nil
         pointerFailed = false
         offeredSetup = false
         refreshStatus()
@@ -234,11 +257,11 @@ final class AppModel: ObservableObject {
     }
 
     var wizardTitle: String {
-        guard let wizard else { return "校准屏幕" }
-        if wizard.verifying { return "看一看准不准" }
-        if wizard.finished { return wizard.mode == .rezero ? "零点已更新" : "校准完成" }
-        if wizard.mode == .rezero { return "定零点" }
-        return "第 \(wizard.index + 1) 块，共 \(wizard.order.count) 块"
+        guard let wizard else { return Copy.calibrateWindow() }
+        if wizard.verifying { return Copy.checkCalibration() }
+        if wizard.finished { return wizard.mode == .rezero ? Copy.zeroUpdated() : Copy.calibrationComplete() }
+        if wizard.mode == .rezero { return Copy.setZero() }
+        return Copy.step(wizard.index + 1, of: wizard.order.count)
     }
 
     var highlightedDisplay: UInt32? {
@@ -269,8 +292,8 @@ final class AppModel: ObservableObject {
     }
 
     var crosshairTitle: String {
-        guard let wizard, wizard.order.indices.contains(wizard.index) else { return "看着中心" }
-        return phrases[wizard.order[wizard.index]] ?? "看着中心"
+        guard let wizard, wizard.order.indices.contains(wizard.index) else { return Copy.lookAtCenter() }
+        return phrases[wizard.order[wizard.index]] ?? Copy.lookAtCenter()
     }
 
     var showHoldProgress: Bool {
@@ -279,11 +302,11 @@ final class AppModel: ObservableObject {
     }
 
     var primaryTitle: String {
-        guard let wizard else { return "记下" }
-        if wizard.verifying { return accessibilityTrusted ? "保存校准" : "允许辅助功能…" }
-        if wizard.finished { return "完成" }
-        if wizard.mode == .rezero || wizard.index == 0 { return "记下正前方" }
-        return "记下这块屏幕"
+        guard let wizard else { return Copy.record() }
+        if wizard.verifying { return accessibilityTrusted ? Copy.saveCalibration() : Copy.allowAccessibility() }
+        if wizard.finished { return Copy.done() }
+        if wizard.mode == .rezero || wizard.index == 0 { return Copy.recordFront() }
+        return Copy.recordThisDisplay()
     }
 
     var primaryEnabled: Bool {
@@ -295,7 +318,7 @@ final class AppModel: ObservableObject {
 
     var angleText: String? {
         guard sample.connected, sample.calibrated else { return nil }
-        return "左右 \(AngleFormat.signed(sample.yaw))    上下 \(AngleFormat.signed(sample.pitch))"
+        return Copy.yawPitch(AngleFormat.signed(sample.yaw), AngleFormat.signed(sample.pitch))
     }
 
     private var canCapture: Bool {
@@ -414,14 +437,14 @@ final class AppModel: ObservableObject {
 
         if wizard.mode == .rezero {
             guard tracker.calibrate() else {
-                wizard.hint = "还没有头部数据，稍等一下再试。"
+                wizard.hint = Copy.noHeadDataYet()
                 self.wizard = wizard
                 return
             }
             matcher.reset(active: calibration?.zeroDisplayID)
             wizard.finished = true
-            wizard.instruction = "零点已更新。"
-            wizard.hint = "其他屏幕仍用上次记下的角度。按下完成后就可以转头跳屏。"
+            wizard.instruction = Copy.zeroUpdated()
+            wizard.hint = Copy.zeroUpdatedDetail()
             self.wizard = wizard
             resetStill()
             playCaptured()
@@ -430,7 +453,7 @@ final class AppModel: ObservableObject {
 
         if wizard.index == 0 {
             guard tracker.calibrate() else {
-                wizard.hint = "还没有头部数据，稍等一下再试。"
+                wizard.hint = Copy.noHeadDataYet()
                 self.wizard = wizard
                 return
             }
@@ -503,7 +526,7 @@ final class AppModel: ObservableObject {
         }
         pointerFailed = !Pointer.jump(to: screen, among: displays)
         if !pointerFailed {
-            lastHop = phrases[hopID] ?? "一块屏幕"
+            lastHopID = hopID
         }
     }
 
@@ -517,20 +540,20 @@ final class AppModel: ObservableObject {
 
     private func instruction(for wizard: Wizard) -> String {
         if wizard.verifying {
-            return "看向每块屏幕，停一下。图上会亮起匹配的屏幕，光标会跳到它的中心。准了就保存。"
+            return Copy.verifyInstruction()
         }
         if wizard.mode == .rezero {
-            return "看着正前方的屏幕中心，头放稳后按下。这一下只更新零点，其他屏幕仍用上次记下的角度。"
+            return Copy.rezeroInstruction()
         }
         if displays.count < 2 {
-            return "现在只检测到一块屏幕。接上其他屏幕后，关掉这个窗口再打开校准。"
+            return Copy.onlyOneDisplay()
         }
         if wizard.index == 0 {
-            return "坐在平时的位置，用头去看屏幕中心，不要只转眼睛。高亮的如果不是正前方那块，先在图里点一下。头放稳，进度满了再按下。这一下是零点，后面每块都相对它来记。"
+            return Copy.zeroInstruction()
         }
         guard wizard.order.indices.contains(wizard.index) else { return "" }
-        let name = phrases[wizard.order[wizard.index]] ?? "下一块屏幕"
-        return "看着「\(name)」中心的准星，用头转过去，不要只转眼睛。方向对了，停稳大约半秒会自动记下，也可以按准星或按钮。记错了按「重记上一块」。"
+        let name = phrases[wizard.order[wizard.index]] ?? Copy.nextScreen()
+        return Copy.crosshairInstruction(name)
     }
 
     private func hint(for wizard: Wizard) -> String {
@@ -538,51 +561,51 @@ final class AppModel: ObservableObject {
             return verifyHint()
         }
         if !sample.connected {
-            return sample.note.isEmpty ? "等待 AirPods 连接。" : sample.note
+            return sample.note.isEmpty ? Copy.waitingForAirPods() : sample.note
         }
         if sample.timestamp == nil {
-            return "正在读取头部动作…"
+            return Copy.readingHead()
         }
         if sample.rotationSpeed > HeadTuning.stillSpeed {
-            return "头还在动，放稳后再记下。"
+            return Copy.headStillMoving()
         }
         if wizard.mode == .full, wizard.index == 0 {
-            return holdProgress >= 1 ? "头已经稳定，可以按下。" : "保持不动，进度满了再按下。"
+            return holdProgress >= 1 ? Copy.zeroReadyToSave() : Copy.zeroHold()
         }
         if wizard.mode == .full, wizard.index > 0 {
-            let name = phrases[wizard.order[wizard.index]] ?? "这块屏幕"
+            let name = phrases[wizard.order[wizard.index]] ?? Copy.thisScreen()
             if !directionAgrees {
-                return "这个方向和「\(name)」对不上。看着那块屏幕中心的准星，用头转过去。"
+                return Copy.directionMismatch(name)
             }
             let gap = separation
             if gap < HeadTuning.forceSeparation {
-                return "这个方向和已经记下的屏幕几乎重合，再转向准星。"
+                return Copy.tooClose()
             }
             if gap < HeadTuning.autoSeparation {
-                return "可以按准星上的按钮记下，或再多转一点，停稳后会自动记下。"
+                return Copy.pressOrTurnMore()
             }
-            return "保持不动，即将记下。"
+            return Copy.aboutToSave()
         }
-        return "头已经稳定，可以按下按钮。"
+        return Copy.headSteadyPress()
     }
 
     private func verifyHint() -> String {
         if !sample.connected {
-            return sample.note.isEmpty ? "等待 AirPods 连接。" : sample.note
+            return sample.note.isEmpty ? Copy.waitingForAirPods() : sample.note
         }
         if !accessibilityTrusted {
-            return "先允许辅助功能。不然光标不动，会像是校准偏了。"
+            return Copy.allowAccessibilityFirst()
         }
         if pointerFailed {
-            return "没能移动光标。到系统设置 → 隐私与安全性 → 辅助功能，打开「转头跳屏」。"
+            return Copy.pointerFailedSettings()
         }
         if sample.rotationSpeed > HeadTuning.stillSpeed {
-            return "头还在动。停住后，图上会亮起匹配的屏幕。"
+            return Copy.stillThenHighlight()
         }
         if let previewID, let name = phrases[previewID] {
-            return "现在匹配到「\(name)」。"
+            return Copy.matched(name)
         }
-        return "看着一块屏幕的中心，停住。"
+        return Copy.lookAtADisplay()
     }
 
     private func updatePreview() {
@@ -657,7 +680,7 @@ final class AppModel: ObservableObject {
         reconcileCalibration()
         if hadWizard {
             cancelWizard()
-            status = "屏幕有变化，请重新校准。"
+            status = Copy.displaysChanged()
             return
         }
         refreshStatus()
@@ -695,7 +718,7 @@ final class AppModel: ObservableObject {
     private func refreshStatus() {
         if wizard != nil { return }
         if pointerFailed && sample.connected {
-            status = "没能移动光标。点「允许辅助功能…」，再到系统设置里打开「转头跳屏」。"
+            status = Copy.pointerFailedMenu()
             return
         }
         if !sample.note.isEmpty, !sample.connected {
@@ -703,35 +726,148 @@ final class AppModel: ObservableObject {
             return
         }
         if !sample.connected {
-            status = "等待带头部追踪的 AirPods。"
+            status = Copy.waitingForTrackingHeadphones()
             return
         }
         guard calibration != nil else {
-            status = "耳机已连接。先逐块校准屏幕。"
+            status = Copy.connectedCalibrate()
             return
         }
         guard sample.calibrated else {
-            status = "耳机已连接。看向正前方的屏幕，然后定零点。"
+            status = Copy.connectedSetZero()
             return
         }
         guard hoppingEnabled else {
-            status = "跳屏已暂停。"
+            status = Copy.hoppingPaused()
             return
         }
         let missing = CalibrationHealth.uncalibratedIDs(calibration, screens: displays)
         if !missing.isEmpty {
-            status = "跳屏开着。还有 \(missing.count) 块屏幕没校准。"
+            status = Copy.hoppingMissing(missing.count)
             return
         }
-        if let lastHop {
-            status = "跳屏开着。上次到\(lastHop)。"
+        if let lastHopID {
+            status = Copy.hoppingLast(phrases[lastHopID] ?? Copy.someScreen())
         } else {
-            status = "跳屏开着。看向一块屏幕，停大约半秒。"
+            status = Copy.hoppingReady()
         }
     }
 
     private func frame(of id: UInt32) -> CGRect? {
         displays.first { $0.id == id }?.frame
+    }
+
+    func prepareDocumentation(_ scene: String) {
+        offeredSetup = true
+        displays = DisplayReader.snapshot()
+        let zero = displays.first { $0.frame.origin == .zero }?.id ?? displays[0].id
+        let order = Geometry.wizardOrder(screens: displays, primary: zero).map(\.id)
+        let zeroScreen = displays.first { $0.id == zero }
+
+        switch scene {
+        case "menu":
+            wizard = nil
+            calibration = nil
+            hideCrosshair()
+            sample = HeadSample(timestamp: 1, connected: true, calibrated: false)
+            refreshStatus()
+        case "front":
+            documentationSample(yaw: -2, pitch: 2)
+            holdProgress = 1
+            wizard = Wizard(
+                mode: .full,
+                order: order,
+                index: 0,
+                captured: [],
+                finished: false,
+                verifying: false,
+                instruction: "",
+                hint: ""
+            )
+            previewID = nil
+            updateWizardCopy()
+            windows.show(model: self, on: frame(of: zero))
+            windows.fitContent()
+        case "next":
+            let target = order.count > 1 ? order[1] : order[0]
+            let aim = documentationAim(id: target, zero: zeroScreen)
+            documentationSample(yaw: aim.yaw, pitch: aim.pitch)
+            holdProgress = 0.72
+            wizard = Wizard(
+                mode: .full,
+                order: order,
+                index: min(1, order.count - 1),
+                captured: [ScreenPose(displayID: zero, yaw: 0, pitch: 0)],
+                finished: false,
+                verifying: false,
+                instruction: "",
+                hint: ""
+            )
+            previewID = nil
+            updateWizardCopy()
+            windows.show(model: self, on: frame(of: zero))
+            windows.fitContent()
+        case "verify":
+            let poses = order.map { id in
+                let aim = id == zero ? (yaw: 0.0, pitch: 0.0) : documentationAim(id: id, zero: zeroScreen)
+                return ScreenPose(displayID: id, yaw: aim.yaw, pitch: aim.pitch)
+            }
+            let look = poses.count > 1 ? poses[1] : poses[0]
+            documentationSample(yaw: look.yaw, pitch: look.pitch)
+            accessibilityTrusted = true
+            wizard = Wizard(
+                mode: .full,
+                order: order,
+                index: order.count,
+                captured: poses,
+                finished: false,
+                verifying: true,
+                instruction: "",
+                hint: ""
+            )
+            previewID = look.displayID
+            updateWizardCopy()
+            windows.show(model: self, on: frame(of: zero))
+            windows.fitContent()
+        default:
+            break
+        }
+    }
+
+    func documentationWindows() -> (calibration: NSWindow?, crosshair: NSWindow?) {
+        (windows.shownWindow(), crosshair.shownWindow())
+    }
+
+    private func documentationSample(yaw: Double, pitch: Double) {
+        sample = HeadSample(
+            yaw: yaw,
+            pitch: pitch,
+            roll: 0,
+            rotationSpeed: 0,
+            timestamp: 20,
+            connected: true,
+            calibrated: true
+        )
+        stillSince = 19
+    }
+
+    private func documentationAim(id: UInt32, zero: LayoutScreen?) -> (yaw: Double, pitch: Double) {
+        guard let zero, let screen = displays.first(where: { $0.id == id }) else { return (20, 0) }
+        let place = Geometry.place(screen: screen.frame, zero: zero.frame)
+        var yaw = 0.0
+        var pitch = 0.0
+        switch place {
+        case .left, .aboveLeft, .belowLeft: yaw = -26
+        case .right, .aboveRight, .belowRight: yaw = 26
+        default: break
+        }
+        switch place {
+        case .above, .aboveLeft, .aboveRight: pitch = 14
+        case .below, .belowLeft, .belowRight: pitch = -16
+        default: break
+        }
+        if abs(yaw) < 1, abs(pitch) < 1 { yaw = 20 }
+        return (yaw, pitch)
     }
 }
 
@@ -750,12 +886,12 @@ final class CalibrationWindow {
         if window == nil {
             let host = NSHostingController(rootView: CalibrationView(model: model))
             let window = NSWindow(contentViewController: host)
-            window.title = "校准屏幕"
+            window.title = Copy.calibrateWindow()
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.level = .floating
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            window.setContentSize(NSSize(width: 540, height: 760))
+            window.setContentSize(NSSize(width: 540, height: 840))
             let proxy = CloseProxy { [weak model] in
                 Task { @MainActor in model?.handleWindowClose() }
             }
@@ -764,6 +900,7 @@ final class CalibrationWindow {
             self.window = window
         }
         if let window {
+            window.title = Copy.calibrateWindow()
             let size = window.frame.size
             if let frame {
                 window.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2))
@@ -780,8 +917,28 @@ final class CalibrationWindow {
         window.makeKeyAndOrderFront(nil)
     }
 
+    func retitle() {
+        window?.title = Copy.calibrateWindow()
+    }
+
     func close() {
         window?.close()
+    }
+
+    func shownWindow() -> NSWindow? { window }
+
+    func fitContent() {
+        guard let window else { return }
+        window.contentView?.layoutSubtreeIfNeeded()
+        let fitted = window.contentViewController?.view.fittingSize ?? .zero
+        print("fit \(fitted.width) x \(fitted.height)")
+        let height = fitted.height > 80 && fitted.height < 760 ? fitted.height : window.contentView?.fittingSize.height ?? 0
+        let resolved = height > 80 ? height : window.contentLayoutRect.height
+        window.setContentSize(NSSize(width: 540, height: ceil(height)))
+        guard let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) else { return }
+        let visible = screen.visibleFrame
+        let size = window.frame.size
+        window.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
     }
 }
 
@@ -816,6 +973,8 @@ private final class CrosshairWindow {
     func hide() {
         window?.orderOut(nil)
     }
+
+    func shownWindow() -> NSWindow? { window }
 
     private func makePanel(model: AppModel) -> CrosshairPanel {
         let host = NSHostingController(rootView: CrosshairView(model: model))

@@ -11,6 +11,25 @@ struct HeadSample: Equatable {
     var connected = false
     var calibrated = false
     var note = ""
+    var situation: HeadSituation = .none
+}
+
+enum HeadSituation: Equatable {
+    case none
+    case motionDenied
+    case noTracking
+    case disconnected
+    case message(String)
+
+    var text: String {
+        switch self {
+        case .none: return ""
+        case .motionDenied: return Copy.motionDenied()
+        case .noTracking: return Copy.headphonesLackTracking()
+        case .disconnected: return Copy.headphonesDisconnected()
+        case .message(let text): return text
+        }
+    }
 }
 
 /// 读取带头部追踪的耳机。定零调用 `calibrate()`，取停稳那一段里最接近平均值的一帧，之后的角度都相对它。
@@ -35,7 +54,7 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
             connected = true
             startStreamIfAvailable()
         }
-        emit(note: authorizationNote())
+        emit(situation: authorizationSituation())
     }
 
     func stop() {
@@ -59,7 +78,7 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
         if let motion = manager.deviceMotion {
             ingest(motion)
         } else {
-            emit(note: "")
+            emit(situation: .none)
         }
         return true
     }
@@ -71,16 +90,16 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
         smoothPitch = 0
         smoothRoll = 0
         recent.removeAll()
-        emit(note: "")
+        emit(situation: .none)
     }
 
     func headphoneMotionManagerDidConnect(_ manager: CMHeadphoneMotionManager) {
         connected = true
         if manager.isDeviceMotionAvailable {
             startStreamIfAvailable()
-            emit(note: authorizationNote())
+            emit(situation: authorizationSituation())
         } else {
-            emit(note: "连上的耳机没有头部追踪。需要 AirPods Pro、AirPods Max，或其他支持头部追踪的耳机。")
+            emit(situation: .noTracking)
         }
     }
 
@@ -92,7 +111,7 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
         smoothYaw = 0
         smoothPitch = 0
         smoothRoll = 0
-        emit(note: "耳机已断开。重连后看向正前方的屏幕，再定一次零点。")
+        emit(situation: .disconnected)
     }
 
     private func startStreamIfAvailable() {
@@ -100,7 +119,7 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
         manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, error in
             guard let self else { return }
             if let error {
-                self.emit(note: error.localizedDescription)
+                self.emit(situation: .message(error.localizedDescription))
                 return
             }
             guard let motion else { return }
@@ -113,7 +132,7 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
         remember(motion)
         guard let relative = motion.attitude.copy() as? CMAttitude else { return }
         guard let reference else {
-            emit(note: authorizationNote(), motion: motion)
+            emit(situation: authorizationSituation(), motion: motion)
             return
         }
         relative.multiply(byInverseOf: reference)
@@ -125,10 +144,10 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
         smoothYaw += (yaw - smoothYaw) * response
         smoothPitch += (pitch - smoothPitch) * response
         smoothRoll += (roll - smoothRoll) * response
-        emit(note: "", motion: motion)
+        emit(situation: .none, motion: motion)
     }
 
-    private func emit(note: String, motion: CMDeviceMotion? = nil) {
+    private func emit(situation: HeadSituation = .none, motion: CMDeviceMotion? = nil) {
         let rate = motion?.rotationRate
         let speed = hypot(hypot(rate?.x ?? 0, rate?.y ?? 0), rate?.z ?? 0)
         onSample?(HeadSample(
@@ -139,7 +158,8 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
             timestamp: motion?.timestamp,
             connected: connected,
             calibrated: calibrated,
-            note: note
+            note: situation.text,
+            situation: situation
         ))
     }
 
@@ -176,12 +196,12 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
         return kept[index].copy() as? CMAttitude
     }
 
-    private func authorizationNote() -> String {
+    private func authorizationSituation() -> HeadSituation {
         switch CMHeadphoneMotionManager.authorizationStatus() {
         case .denied, .restricted:
-            return "运动与健身权限已关闭。到系统设置 → 隐私与安全性 → 运动与健身里打开「转头跳屏」。"
+            return .motionDenied
         default:
-            return ""
+            return .none
         }
     }
 }

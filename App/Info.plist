@@ -3,9 +3,15 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>zh-Hans</string>
+	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>转头跳屏</string>
+	<string>MouseHeading</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hans</string>
+		<string>zh-Hant</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>MouseHeading</string>
 	<key>CFBundleIconFile</key>
@@ -15,7 +21,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>转头跳屏</string>
+	<string>MouseHeading</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -31,6 +37,6 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSMotionUsageDescription</key>
-	<string>用 AirPods 的头部朝向判断你正在看哪块屏幕，并把光标跳过去。</string>
+	<string>Uses AirPods head tracking to see which display you are looking at, then moves the pointer there.</string>
 </dict>
 </plist>

@@ -13,6 +13,19 @@ struct DiagramRect: Equatable, Identifiable {
     var rect: CGRect
 }
 
+enum ScreenPlace: Equatable, Hashable {
+    case front
+    case left
+    case right
+    case above
+    case below
+    case aboveLeft
+    case aboveRight
+    case belowLeft
+    case belowRight
+    case beside
+}
+
 enum AngleFormat {
     static func signed(_ degrees: Double) -> String {
         String(format: "%+.0f°", degrees)
@@ -50,20 +63,20 @@ enum Geometry {
         return 0
     }
 
-    static func phrase(screen: CGRect, zero: CGRect) -> String {
+    static func place(screen: CGRect, zero: CGRect) -> ScreenPlace {
         let horizontal = offsetSign(delta: screen.midX - zero.midX, span: zero.width)
         let vertical = offsetSign(delta: screen.midY - zero.midY, span: zero.height)
         switch (horizontal, vertical) {
-        case (0, 0): return "正前方的屏幕"
-        case (-1, 0): return "左边的屏幕"
-        case (1, 0): return "右边的屏幕"
-        case (0, 1): return "上面的屏幕"
-        case (0, -1): return "下面的屏幕"
-        case (-1, 1): return "左上方的屏幕"
-        case (1, 1): return "右上方的屏幕"
-        case (-1, -1): return "左下方的屏幕"
-        case (1, -1): return "右下方的屏幕"
-        default: return "旁边的屏幕"
+        case (0, 0): return .front
+        case (-1, 0): return .left
+        case (1, 0): return .right
+        case (0, 1): return .above
+        case (0, -1): return .below
+        case (-1, 1): return .aboveLeft
+        case (1, 1): return .aboveRight
+        case (-1, -1): return .belowLeft
+        case (1, -1): return .belowRight
+        default: return .beside
         }
     }
 
@@ -86,19 +99,21 @@ enum Geometry {
         return yawOK && pitchOK
     }
 
-    static func phrases(screens: [LayoutScreen], zeroID: UInt32) -> [UInt32: String] {
+    static func phrases(
+        screens: [LayoutScreen],
+        zeroID: UInt32,
+        language: Copy.Language? = nil
+    ) -> [UInt32: String] {
         guard let zero = screens.first(where: { $0.id == zeroID }) else { return [:] }
-        let bases = screens.map { phrase(screen: $0.frame, zero: zero.frame) }
-        var baseCounts: [String: Int] = [:]
-        for base in bases { baseCounts[base, default: 0] += 1 }
+        let places = screens.map { place(screen: $0.frame, zero: zero.frame) }
+        var counts: [ScreenPlace: Int] = [:]
+        for place in places { counts[place, default: 0] += 1 }
 
         var result: [UInt32: String] = [:]
         var seen: [String: Int] = [:]
-        for (screen, base) in zip(screens, bases) {
-            var text = base
-            if baseCounts[base, default: 0] > 1 {
-                text = screen.name.isEmpty ? base : "\(base)（\(screen.name)）"
-            }
+        for (screen, place) in zip(screens, places) {
+            let displayName = counts[place, default: 0] > 1 && !screen.name.isEmpty ? screen.name : nil
+            var text = Copy.screen(place, displayName: displayName, language: language)
             let prior = seen[text, default: 0]
             seen[text] = prior + 1
             if prior > 0 {

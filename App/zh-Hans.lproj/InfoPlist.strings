@@ -1,0 +1,3 @@
+CFBundleDisplayName = "转头跳屏";
+CFBundleName = "转头跳屏";
+NSMotionUsageDescription = "用 AirPods 的头部朝向判断你正在看哪块屏幕，并把光标跳过去。";

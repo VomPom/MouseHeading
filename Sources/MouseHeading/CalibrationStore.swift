@@ -25,6 +25,7 @@ final class CalibrationStore {
     private let defaults: UserDefaults
     private let calibrationKey = "mouseheading.calibration.v1"
     private let hoppingKey = "mouseheading.hoppingEnabled"
+    private let languageKey = "mouseheading.language"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -47,5 +48,14 @@ final class CalibrationStore {
     var hoppingEnabled: Bool {
         get { (defaults.object(forKey: hoppingKey) as? Bool) ?? true }
         set { defaults.set(newValue, forKey: hoppingKey) }
+    }
+
+    var languagePreference: Copy.Preference {
+        get {
+            guard let raw = defaults.string(forKey: languageKey),
+                  let preference = Copy.Preference(rawValue: raw) else { return .system }
+            return preference
+        }
+        set { defaults.set(newValue.rawValue, forKey: languageKey) }
     }
 }
