@@ -1,78 +1,103 @@
-# 转头跳屏
+# MouseHeading
 
-戴上支持头部追踪的 AirPods，看向一块屏幕并停大约半秒，光标跳到那块屏幕的中心。
+[中文](README.zh-CN.md)
+
+Put on AirPods that support head tracking, look at a display, and hold still for about half a second. The pointer jumps to the center of that display.
 
 <p align="center">
-  <img src="docs/demo.gif" width="720" alt="示意：看向旁边的屏幕，停大约半秒，光标跳到那块屏幕的中心">
+  <img src="docs/demo-en.gif" width="720" alt="Look at the display beside you, hold still for about half a second, and the pointer jumps to its center">
   <br>
-  <em>示意。头停大约半秒，光标才出现在那块屏幕的中心。</em>
+  <em>The pointer appears at the center of that display only after your head holds still for about half a second.</em>
   <br>
-  <a href="docs/demo-en.gif">English</a>
+  <a href="docs/demo.gif">中文</a>
 </p>
 
-菜单栏应用。耳机里的运动传感器报出头部朝向，光标就送到你正在看的那块屏幕。画面和角度都留在这台 Mac 上，不打开摄像头，也不联网。
+A menu bar app. Motion sensors in the headphones report which way your head is facing, and the pointer goes to the display you are looking at. The picture and the angles stay on this Mac. It does not open the camera, and it does not use the network.
 
-做法来自两处：[DisplayHop](https://displayhop.com/) 用快捷键把光标送到另一块屏幕，[HeadOrbit](https://github.com/Cogria-AI/HeadOrbit) 用 AirPods 读取头部朝向。这里改成转头来跳。
+The idea comes from two apps: [DisplayHop](https://displayhop.com/) sends the pointer to another display with a keyboard shortcut, and [HeadOrbit](https://github.com/Cogria-AI/HeadOrbit) reads head direction from AirPods. This one hops when you turn your head.
 
-## 怎么跳
+## How it hops
 
-1. **校准。** 坐在平时的位置，逐块看向每块屏幕，记下当时的头部角度。正前方那一下是零点，后面每块都相对它来记。
-2. **看过去。** 停稳大约半秒，才认定你在看这块屏幕。头还在转的时候不跳。
-3. **光标过去。** 它出现在这块屏幕可见区域的正中。已经在这块屏幕上时，不会再跳一次。
+1. **Calibrate.** Sit where you usually sit, look at each display in turn, and save the head angle. The front display is the zero. Every other display is saved relative to it.
+2. **Look over.** It decides you are looking at a display only after you hold still for about half a second. It does not hop while your head is still turning.
+3. **The pointer goes.** It appears at the center of that display's visible area. If it is already on that display, it does not hop again.
 
-## 使用时
+## While you use it
 
-- 并排或上下叠放都可以。每块屏幕记下的是你看向它时的左右角和上下角。
-- 已经停在某块屏幕上时，要明显更靠近另一块才会离开，避免在两块屏幕中间来回抖。
-- 刚跳过一次，大约 0.75 秒内不会连着再跳。
-- 菜单里可以关掉「转头时跳转光标」。
-- 耳机断开，或挪了椅子，看向正前方那块，选「对正前方定零点」。其他屏幕仍用上次记下的角度。
-- 正前方那块还在时，拔掉的屏幕会从校准里去掉。正前方那块不在了，整份校准作废。新接上的屏幕，菜单会提示还有几块没校准，再走一遍「校准各块屏幕…」。
-- 只出现在菜单栏。
+- Displays can sit side by side or be stacked. Each display stores the horizontal and vertical angle from when you looked at it.
+- Once the pointer is on a display, it leaves only when your head is clearly closer to another one, so it does not jump back and forth between two displays.
+- After a hop, it will not hop again for about 0.75 seconds.
+- You can turn off "Move the pointer when you turn" in the menu.
+- If the headphones disconnect, or you move your chair, look at the front display and choose "Set zero on the front display". The other displays keep the angles saved last time.
+- While the front display is still connected, an unplugged display is removed from the calibration. If the front display is gone, the whole calibration is discarded. When a new display is connected, the menu says how many are not calibrated yet. Run "Calibrate displays…" again.
+- The app appears only in the menu bar.
 
-## 需要
+## Requirements
 
-- macOS 14 或以上
-- 菜单里可以选择语言：跟随系统、简体中文、繁体中文或 English。没有选择时跟随系统语言
-- 支持头部追踪的耳机，例如 AirPods Pro、AirPods Max。要连在这台 Mac 上，并且戴在头上
-- 从源码运行需要 Xcode
+- macOS 14 or later
+- The menu can follow the system language, or use Simplified Chinese, Traditional Chinese, or English. With nothing chosen, it follows the system language.
+- Headphones that support head tracking, such as AirPods Pro or AirPods Max. They must be connected to this Mac and worn on your head.
+- Building from source requires Xcode.
 
-## 安装
+## Install
 
-### 方式一：直接下载
+### Download a release
 
-到 [Releases](../../releases) 下载最新版本。Apple 芯片选 `MouseHeading-apple-silicon.zip`，Intel 芯片选 `MouseHeading-intel.zip`。芯片写在苹果菜单 → 关于本机。解压后把 `MouseHeading.app` 拖进「应用程序」。
+Download the latest version from [Releases](../../releases). For Apple silicon, choose `MouseHeading-apple-silicon.zip`. For Intel, choose `MouseHeading-intel.zip`. The chip is listed in the Apple menu → About This Mac. Unzip it and drag `MouseHeading.app` into Applications.
 
-这个应用没有经过 Apple 公证，第一次打开时 macOS 会提示无法验证开发者。**右键点击应用 → 打开 → 打开**即可，或者执行一次：
+This app is not notarized by Apple. The first time you open it, macOS says the developer cannot be verified. **Right-click the app → Open → Open**, or run this once:
 
 ```bash
 xattr -d com.apple.quarantine /Applications/MouseHeading.app
 ```
 
-### 方式二：源码编译
+### Build from source
 
 ```bash
 ./run.sh
 ```
 
-需要 Xcode。脚本会编译、做本机调试签名，然后打开 `build/MouseHeading.app`。在 Finder 中可以看到彩色应用图标。运行后，菜单栏会显示由 AirPods、显示器和鼠标指针组成的单色图标。
+Xcode is required. The script builds the app, signs it for local debugging, and opens `build/MouseHeading.app`. Finder shows the color app icon. Once it is running, the menu bar shows a monochrome icon of AirPods, a display, and a pointer.
 
-### 权限
+### Permissions
 
-- **运动与健身**：第一次打开时询问，用来读头部朝向。关掉的话，到系统设置 → 隐私与安全性 → 运动与健身，打开「转头跳屏」。
-- **辅助功能**：光标要能跳过去才需要。菜单里点「允许辅助功能…」，到系统设置 → 隐私与安全性 → 辅助功能，打开「转头跳屏」。
+- **Motion & Fitness:** The app asks the first time you open it, so it can read head direction. If this is off, go to System Settings → Privacy & Security → Motion & Fitness and turn on MouseHeading.
+- **Accessibility:** Required for the pointer to hop. In the menu, click "Allow Accessibility…", then go to System Settings → Privacy & Security → Accessibility and turn on MouseHeading.
 
-## 第一次校准
+## First calibration
 
-1. 连上耳机后，如果还没有校准，会直接打开校准。也可以点菜单栏里的图标，选「校准各块屏幕…」。
-2. 坐在平时的位置，用头去看，不要只转眼睛。图里高亮的如果不是正前方那块，先点一下它。看着它的中心，头放稳，进度满了再按下「记下正前方」。
-3. 其余屏幕的中心会出现准星。用头看向准星，方向要和这块屏幕的位置一致，停稳大约半秒会自动记下，也可以按按钮。记下的是停稳那一段的平均角度。记错了按「重记上一块」，或点示意图里已经记下的屏幕。
-4. 全部记下后先试一次：看向每块屏幕，图上会亮起匹配的那块，光标跳到中心。准了再保存。试跳前要允许辅助功能，否则光标不动。
+<table>
+<tr>
+<td width="50%" valign="top">
+<strong>1.</strong> After the headphones connect, calibration opens on its own if nothing is saved yet. You can also click the menu bar icon and choose "Calibrate displays…".
+<br><br>
+<img src="docs/calibrate-menu-en.png" width="260" alt="Menu bar: headphones connected. Choose Calibrate displays… to start.">
+</td>
+<td width="50%" valign="top">
+<strong>2.</strong> Sit where you usually sit and look with your head, not only your eyes. If the highlighted display is not the one in front of you, click it first. Look at its center, hold your head still, and press "Save the front display" when the progress finishes.
+<br><br>
+<img src="docs/calibrate-front-en.png" width="300" alt="Calibration window: the front display is highlighted, the progress is full, and Save the front display is ready.">
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<strong>3.</strong> A crosshair appears at the center of each remaining display. Look at the crosshair with your head, in the same direction as that display. It saves on its own after you hold still for about half a second, or you can press the button. The saved angle is the average while you held still. If you saved the wrong one, press "Redo previous", or click a display that is already saved in the diagram.
+<br><br>
+<img src="docs/calibrate-next-en.png" width="210" align="top" alt="Display 2: look at the crosshair in the center of the highlighted display. It saves when you hold still, or press Save this display.">
+<img src="docs/calibrate-crosshair-en.png" width="96" align="top" alt="The crosshair at the center of that display. The blue ring fills while you hold still, or press Save.">
+</td>
+<td width="50%" valign="top">
+<strong>4.</strong> After every display is saved, try it. Look at each display. The matching one lights up in the diagram, and the pointer jumps to its center. Save when it lines up. Allow Accessibility before this try, or the pointer stays where it is.
+<br><br>
+<img src="docs/calibrate-verify-en.png" width="300" alt="Check the calibration: the matching display lights up. Press Save calibration when it is right.">
+</td>
+</tr>
+</table>
 
-## 对不上的时候
+## When it does not line up
 
-**菜单里一直在等耳机。** 耳机要连着这台 Mac，戴在头上才有头部数据。只连着手机时，Mac 收不到。型号也要支持头部追踪。
+**The menu keeps waiting for headphones.** The headphones must be connected to this Mac and worn on your head before there is head data. If they are connected only to a phone, the Mac receives nothing. The model also has to support head tracking.
 
-**断开或转了椅子之后偏了。** 看向正前方那块，选「对正前方定零点」。
+**The zero is off after a disconnect, or after you turn your chair.** Look at the front display and choose "Set zero on the front display".
 
-**屏幕少了、多了，或重新排过。** 正前方那块不在了就重新校准。旁边多出来一块还没记下的，菜单会写还有几块没校准，再打开「校准各块屏幕…」。
+**A display was removed, added, or rearranged.** If the front display is gone, calibrate again. If an extra display has not been saved, the menu says how many are not calibrated yet. Open "Calibrate displays…" again.

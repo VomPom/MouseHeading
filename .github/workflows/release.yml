@@ -10,7 +10,7 @@ on:
         required: true
         type: string
       description:
-        description: Release 说明。换行写成 \n
+        description: 本次更新说明，原样放在发布页最上面。中英各写一段，换行写成 \n
         required: true
         type: string
       prerelease:
@@ -154,6 +154,19 @@ jobs:
           ```
 
           第一次打开时允许「运动与健身」。光标要能跳过去，还要在「系统设置 → 隐私与安全性 → 辅助功能」里打开「转头跳屏」。
+
+          ## Download
+
+          - `MouseHeading-apple-silicon.zip`: Apple silicon (M series)
+          - `MouseHeading-intel.zip`: Intel
+
+          Unzip and move `MouseHeading.app` into Applications. The app is not notarized, so the first launch says the developer cannot be verified. Right-click the app, then Open, then Open again. Or run this once:
+
+          ```bash
+          xattr -d com.apple.quarantine /Applications/MouseHeading.app
+          ```
+
+          On first launch, allow Motion & Fitness. To move the pointer, also turn on MouseHeading in System Settings → Privacy & Security → Accessibility.
           EOF
 
           args=(
@@ -161,7 +174,7 @@ jobs:
             dist/MouseHeading-apple-silicon.zip
             dist/MouseHeading-intel.zip
             --repo "$GITHUB_REPOSITORY"
-            --title "转头跳屏 $TAG"
+            --title "转头跳屏 / MouseHeading $TAG"
             --target "$GITHUB_SHA"
             --notes-file release-notes.md
           )

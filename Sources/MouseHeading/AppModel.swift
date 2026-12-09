@@ -756,119 +756,6 @@ final class AppModel: ObservableObject {
     private func frame(of id: UInt32) -> CGRect? {
         displays.first { $0.id == id }?.frame
     }
-
-    func prepareDocumentation(_ scene: String) {
-        offeredSetup = true
-        displays = DisplayReader.snapshot()
-        let zero = displays.first { $0.frame.origin == .zero }?.id ?? displays[0].id
-        let order = Geometry.wizardOrder(screens: displays, primary: zero).map(\.id)
-        let zeroScreen = displays.first { $0.id == zero }
-
-        switch scene {
-        case "menu":
-            wizard = nil
-            calibration = nil
-            hideCrosshair()
-            sample = HeadSample(timestamp: 1, connected: true, calibrated: false)
-            refreshStatus()
-        case "front":
-            documentationSample(yaw: -2, pitch: 2)
-            holdProgress = 1
-            wizard = Wizard(
-                mode: .full,
-                order: order,
-                index: 0,
-                captured: [],
-                finished: false,
-                verifying: false,
-                instruction: "",
-                hint: ""
-            )
-            previewID = nil
-            updateWizardCopy()
-            windows.show(model: self, on: frame(of: zero))
-            windows.fitContent()
-        case "next":
-            let target = order.count > 1 ? order[1] : order[0]
-            let aim = documentationAim(id: target, zero: zeroScreen)
-            documentationSample(yaw: aim.yaw, pitch: aim.pitch)
-            holdProgress = 0.72
-            wizard = Wizard(
-                mode: .full,
-                order: order,
-                index: min(1, order.count - 1),
-                captured: [ScreenPose(displayID: zero, yaw: 0, pitch: 0)],
-                finished: false,
-                verifying: false,
-                instruction: "",
-                hint: ""
-            )
-            previewID = nil
-            updateWizardCopy()
-            windows.show(model: self, on: frame(of: zero))
-            windows.fitContent()
-        case "verify":
-            let poses = order.map { id in
-                let aim = id == zero ? (yaw: 0.0, pitch: 0.0) : documentationAim(id: id, zero: zeroScreen)
-                return ScreenPose(displayID: id, yaw: aim.yaw, pitch: aim.pitch)
-            }
-            let look = poses.count > 1 ? poses[1] : poses[0]
-            documentationSample(yaw: look.yaw, pitch: look.pitch)
-            accessibilityTrusted = true
-            wizard = Wizard(
-                mode: .full,
-                order: order,
-                index: order.count,
-                captured: poses,
-                finished: false,
-                verifying: true,
-                instruction: "",
-                hint: ""
-            )
-            previewID = look.displayID
-            updateWizardCopy()
-            windows.show(model: self, on: frame(of: zero))
-            windows.fitContent()
-        default:
-            break
-        }
-    }
-
-    func documentationWindows() -> (calibration: NSWindow?, crosshair: NSWindow?) {
-        (windows.shownWindow(), crosshair.shownWindow())
-    }
-
-    private func documentationSample(yaw: Double, pitch: Double) {
-        sample = HeadSample(
-            yaw: yaw,
-            pitch: pitch,
-            roll: 0,
-            rotationSpeed: 0,
-            timestamp: 20,
-            connected: true,
-            calibrated: true
-        )
-        stillSince = 19
-    }
-
-    private func documentationAim(id: UInt32, zero: LayoutScreen?) -> (yaw: Double, pitch: Double) {
-        guard let zero, let screen = displays.first(where: { $0.id == id }) else { return (20, 0) }
-        let place = Geometry.place(screen: screen.frame, zero: zero.frame)
-        var yaw = 0.0
-        var pitch = 0.0
-        switch place {
-        case .left, .aboveLeft, .belowLeft: yaw = -26
-        case .right, .aboveRight, .belowRight: yaw = 26
-        default: break
-        }
-        switch place {
-        case .above, .aboveLeft, .aboveRight: pitch = 14
-        case .below, .belowLeft, .belowRight: pitch = -16
-        default: break
-        }
-        if abs(yaw) < 1, abs(pitch) < 1 { yaw = 20 }
-        return (yaw, pitch)
-    }
 }
 
 private final class CloseProxy: NSObject, NSWindowDelegate {
@@ -924,22 +811,6 @@ final class CalibrationWindow {
     func close() {
         window?.close()
     }
-
-    func shownWindow() -> NSWindow? { window }
-
-    func fitContent() {
-        guard let window else { return }
-        window.contentView?.layoutSubtreeIfNeeded()
-        let fitted = window.contentViewController?.view.fittingSize ?? .zero
-        print("fit \(fitted.width) x \(fitted.height)")
-        let height = fitted.height > 80 && fitted.height < 760 ? fitted.height : window.contentView?.fittingSize.height ?? 0
-        let resolved = height > 80 ? height : window.contentLayoutRect.height
-        window.setContentSize(NSSize(width: 540, height: ceil(height)))
-        guard let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) else { return }
-        let visible = screen.visibleFrame
-        let size = window.frame.size
-        window.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
-    }
 }
 
 private final class CrosshairPanel: NSPanel {
@@ -973,8 +844,6 @@ private final class CrosshairWindow {
     func hide() {
         window?.orderOut(nil)
     }
-
-    func shownWindow() -> NSWindow? { window }
 
     private func makePanel(model: AppModel) -> CrosshairPanel {
         let host = NSHostingController(rootView: CrosshairView(model: model))

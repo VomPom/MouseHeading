@@ -20,18 +20,18 @@ final class LogicTests: XCTestCase {
 
     func testPhrasesFollowTheZeroScreen() {
         let zero = CGRect(x: 0, y: 0, width: 1000, height: 800)
-        XCTAssertEqual(Geometry.phrase(screen: zero, zero: zero), "正前方的屏幕")
+        XCTAssertEqual(Geometry.place(screen: zero, zero: zero), .front)
         XCTAssertEqual(
-            Geometry.phrase(screen: CGRect(x: -1200, y: 0, width: 1200, height: 800), zero: zero),
-            "左边的屏幕"
+            Geometry.place(screen: CGRect(x: -1200, y: 0, width: 1200, height: 800), zero: zero),
+            .left
         )
         XCTAssertEqual(
-            Geometry.phrase(screen: CGRect(x: 1000, y: 0, width: 800, height: 800), zero: zero),
-            "右边的屏幕"
+            Geometry.place(screen: CGRect(x: 1000, y: 0, width: 800, height: 800), zero: zero),
+            .right
         )
         XCTAssertEqual(
-            Geometry.phrase(screen: CGRect(x: 0, y: 800, width: 1000, height: 600), zero: zero),
-            "上面的屏幕"
+            Geometry.place(screen: CGRect(x: 0, y: 800, width: 1000, height: 600), zero: zero),
+            .above
         )
     }
 
@@ -41,11 +41,61 @@ final class LogicTests: XCTestCase {
             screen(2, CGRect(x: -1600, y: 0, width: 800, height: 600), name: "远左"),
             screen(3, CGRect(x: -800, y: 0, width: 800, height: 600), name: "近左"),
         ]
-        let phrases = Geometry.phrases(screens: screens, zeroID: 1)
-        XCTAssertEqual(phrases[1], "正前方的屏幕")
+        let phrases = Geometry.phrases(screens: screens, zeroID: 1, language: .simplified)
+        XCTAssertEqual(phrases[1], Copy.screen(.front, language: .simplified))
         XCTAssertNotEqual(phrases[2], phrases[3])
-        XCTAssertTrue(phrases[2, default: ""].contains("左边"))
-        XCTAssertTrue(phrases[3, default: ""].contains("左边"))
+        XCTAssertTrue(phrases[2, default: ""].contains("远左"))
+        XCTAssertTrue(phrases[3, default: ""].contains("近左"))
+        let english = Geometry.phrases(screens: screens, zeroID: 1, language: .english)
+        XCTAssertTrue(english[2, default: ""].contains("远左"))
+        XCTAssertNotEqual(english[2], phrases[2])
+    }
+
+    func testLanguageFollowsThePreferredList() {
+        XCTAssertEqual(Copy.resolve(["en-US", "zh-Hans"]), .english)
+        XCTAssertEqual(Copy.resolve(["zh-Hant-TW", "en"]), .traditional)
+        XCTAssertEqual(Copy.resolve(["zh-HK"]), .traditional)
+        XCTAssertEqual(Copy.resolve(["zh-TW"]), .traditional)
+        XCTAssertEqual(Copy.resolve(["zh-Hans-CN"]), .simplified)
+        XCTAssertEqual(Copy.resolve(["zh"]), .simplified)
+        XCTAssertEqual(Copy.resolve(["ja-JP", "en-US"]), .english)
+        XCTAssertEqual(Copy.resolve(["ja-JP"]), .english)
+        XCTAssertEqual(Copy.resolve([]), .english)
+    }
+
+    func testLanguageChoiceOverridesTheSystemLanguage() {
+        let previous = Copy.preference
+        defer { Copy.setPreference(previous) }
+        Copy.setPreference(.english)
+        XCTAssertEqual(Copy.appName(), "MouseHeading")
+        Copy.setPreference(.traditional)
+        XCTAssertEqual(Copy.appName(), "轉頭跳屏")
+        Copy.setPreference(.simplified)
+        XCTAssertEqual(Copy.appName(), "转头跳屏")
+        Copy.setPreference(.system)
+        XCTAssertEqual(Copy.resolved, Copy.resolve(Locale.preferredLanguages))
+    }
+
+    func testLanguagePreferenceIsRemembered() {
+        let name = "MouseHeadingTests.language"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let store = CalibrationStore(defaults: defaults)
+        XCTAssertEqual(store.languagePreference, .system)
+        store.languagePreference = .english
+        XCTAssertEqual(CalibrationStore(defaults: defaults).languagePreference, .english)
+        defaults.removePersistentDomain(forName: name)
+    }
+
+    func testEachLanguageNamesDisplays() {
+        XCTAssertEqual(Copy.screen(.front, language: .simplified), "正前方的屏幕")
+        XCTAssertEqual(Copy.screen(.front, language: .traditional), "正前方的螢幕")
+        XCTAssertEqual(Copy.screen(.front, language: .english), "Front display")
+        XCTAssertEqual(Copy.screen(.left, displayName: "DELL", language: .english), "Display on the left (DELL)")
+        XCTAssertEqual(Copy.screen(.left, displayName: "DELL", language: .simplified), "左边的屏幕（DELL）")
+        XCTAssertTrue(Copy.hoppingMissing(1, language: .english).contains("1 display"))
+        XCTAssertTrue(Copy.hoppingMissing(2, language: .english).contains("2 displays"))
+        XCTAssertNotEqual(Copy.appName(language: .english), Copy.appName(language: .simplified))
     }
 
     func testDefaultZeroPrefersTheScreenUnderTheCursor() {
