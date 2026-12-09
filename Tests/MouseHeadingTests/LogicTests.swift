@@ -146,6 +146,84 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(CalibrationHealth.uncalibratedIDs(usable, screens: withoutSide), [3])
     }
 
+    func testDirectionAgreesWithTheSideOfTheScreen() {
+        let zero = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let left = CGRect(x: -1200, y: 0, width: 1200, height: 800)
+        let right = CGRect(x: 1000, y: 0, width: 800, height: 800)
+        let above = CGRect(x: 0, y: 800, width: 1000, height: 600)
+        let below = CGRect(x: 0, y: -700, width: 1000, height: 600)
+        XCTAssertTrue(Geometry.directionAgrees(yaw: -10, pitch: 0, screen: left, zero: zero))
+        XCTAssertFalse(Geometry.directionAgrees(yaw: 10, pitch: 0, screen: left, zero: zero))
+        XCTAssertFalse(Geometry.directionAgrees(yaw: -1, pitch: 0, screen: left, zero: zero))
+        XCTAssertTrue(Geometry.directionAgrees(yaw: 10, pitch: 0, screen: right, zero: zero))
+        XCTAssertTrue(Geometry.directionAgrees(yaw: 0, pitch: 10, screen: above, zero: zero))
+        XCTAssertFalse(Geometry.directionAgrees(yaw: 0, pitch: -10, screen: above, zero: zero))
+        XCTAssertTrue(Geometry.directionAgrees(yaw: 0, pitch: -10, screen: below, zero: zero))
+        XCTAssertTrue(Geometry.directionAgrees(yaw: 40, pitch: -20, screen: zero, zero: zero))
+        XCTAssertTrue(Geometry.directionAgrees(yaw: -10, pitch: 10, screen: CGRect(x: -1200, y: 800, width: 1000, height: 600), zero: zero))
+        XCTAssertFalse(Geometry.directionAgrees(yaw: -10, pitch: -10, screen: CGRect(x: -1200, y: 800, width: 1000, height: 600), zero: zero))
+    }
+
+    func testPoseAverageUsesTheMeanAndTheNearestSample() {
+        let mean = PoseAverage.mean(yaw: [0, 10, 4], pitch: [0, 0, 2])
+        XCTAssertEqual(mean?.yaw ?? -1, 14.0 / 3, accuracy: 0.0001)
+        XCTAssertEqual(mean?.pitch ?? -1, 2.0 / 3, accuracy: 0.0001)
+        XCTAssertNil(PoseAverage.mean(yaw: [], pitch: []))
+        XCTAssertNil(PoseAverage.mean(yaw: [1], pitch: []))
+        XCTAssertEqual(PoseAverage.indexClosestToMean(yaw: [0, 10, 4], pitch: [0, 0, 0]), 2)
+    }
+
+    func testCaptureGateWaitsForStillnessAndAMatchingDirection() {
+        XCTAssertEqual(CaptureGate.progress(held: 0.2, dwell: 0.4), 0.5, accuracy: 0.0001)
+        XCTAssertFalse(CaptureGate.zeroReady(still: true, held: 0.2, dwell: 0.4))
+        XCTAssertTrue(CaptureGate.zeroReady(still: true, held: 0.4, dwell: 0.4))
+        XCTAssertFalse(CaptureGate.zeroReady(still: false, held: 0.4, dwell: 0.4))
+        XCTAssertFalse(
+            CaptureGate.shouldAutoCapture(
+                still: true,
+                separation: 12,
+                directionOK: false,
+                held: 0.4,
+                autoSeparation: 5,
+                dwell: 0.4
+            )
+        )
+        XCTAssertFalse(
+            CaptureGate.shouldAutoCapture(
+                still: true,
+                separation: 3,
+                directionOK: true,
+                held: 0.4,
+                autoSeparation: 5,
+                dwell: 0.4
+            )
+        )
+        XCTAssertTrue(
+            CaptureGate.screenReady(still: true, separation: 3, directionOK: true, minimumSeparation: 2)
+        )
+        XCTAssertTrue(
+            CaptureGate.shouldAutoCapture(
+                still: true,
+                separation: 8,
+                directionOK: true,
+                held: 0.4,
+                autoSeparation: 5,
+                dwell: 0.4
+            )
+        )
+    }
+
+    func testAimedIDFollowsTheNearerScreenOnlyWhenStill() {
+        let matcher = HopMatcher()
+        let poses = [
+            ScreenPose(displayID: 1, yaw: 0, pitch: 0),
+            ScreenPose(displayID: 2, yaw: 30, pitch: 0),
+        ]
+        XCTAssertNil(matcher.aimedID(yaw: 30, pitch: 0, speed: 1, poses: poses))
+        XCTAssertEqual(matcher.aimedID(yaw: 30, pitch: 0, speed: 0, poses: poses), 2)
+        XCTAssertEqual(matcher.aimedID(yaw: 4, pitch: 0, speed: 0, poses: poses), 1)
+    }
+
     func testCalibrationRoundTrip() throws {
         let stored = StoredCalibration(
             zeroDisplayID: 7,

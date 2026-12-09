@@ -43,37 +43,47 @@ enum Geometry {
         return [first] + rest
     }
 
+    /// -1 是左或下，1 是右或上，0 是和零点差不多叠在一起。
+    static func offsetSign(delta: CGFloat, span: CGFloat) -> Int {
+        if delta <= -span * 0.2 { return -1 }
+        if delta >= span * 0.2 { return 1 }
+        return 0
+    }
+
     static func phrase(screen: CGRect, zero: CGRect) -> String {
-        let dx = screen.midX - zero.midX
-        let dy = screen.midY - zero.midY
-        let horizontal: String
-        if dx <= -zero.width * 0.2 {
-            horizontal = "左"
-        } else if dx >= zero.width * 0.2 {
-            horizontal = "右"
-        } else {
-            horizontal = ""
-        }
-        let vertical: String
-        if dy >= zero.height * 0.2 {
-            vertical = "上"
-        } else if dy <= -zero.height * 0.2 {
-            vertical = "下"
-        } else {
-            vertical = ""
-        }
+        let horizontal = offsetSign(delta: screen.midX - zero.midX, span: zero.width)
+        let vertical = offsetSign(delta: screen.midY - zero.midY, span: zero.height)
         switch (horizontal, vertical) {
-        case ("", ""): return "正前方的屏幕"
-        case ("左", ""): return "左边的屏幕"
-        case ("右", ""): return "右边的屏幕"
-        case ("", "上"): return "上面的屏幕"
-        case ("", "下"): return "下面的屏幕"
-        case ("左", "上"): return "左上方的屏幕"
-        case ("右", "上"): return "右上方的屏幕"
-        case ("左", "下"): return "左下方的屏幕"
-        case ("右", "下"): return "右下方的屏幕"
+        case (0, 0): return "正前方的屏幕"
+        case (-1, 0): return "左边的屏幕"
+        case (1, 0): return "右边的屏幕"
+        case (0, 1): return "上面的屏幕"
+        case (0, -1): return "下面的屏幕"
+        case (-1, 1): return "左上方的屏幕"
+        case (1, 1): return "右上方的屏幕"
+        case (-1, -1): return "左下方的屏幕"
+        case (1, -1): return "右下方的屏幕"
         default: return "旁边的屏幕"
         }
+    }
+
+    /// 左右角向右为正，上下角抬头为正。屏幕在零点左侧时，角度也要在左侧，其余方向同理。
+    static func directionAgrees(yaw: Double, pitch: Double, screen: CGRect, zero: CGRect) -> Bool {
+        let horizontal = offsetSign(delta: screen.midX - zero.midX, span: zero.width)
+        let vertical = offsetSign(delta: screen.midY - zero.midY, span: zero.height)
+        let yawOK: Bool
+        switch horizontal {
+        case -1: yawOK = yaw < -HeadTuning.forceSeparation
+        case 1: yawOK = yaw > HeadTuning.forceSeparation
+        default: yawOK = true
+        }
+        let pitchOK: Bool
+        switch vertical {
+        case -1: pitchOK = pitch < -HeadTuning.forceSeparation
+        case 1: pitchOK = pitch > HeadTuning.forceSeparation
+        default: pitchOK = true
+        }
+        return yawOK && pitchOK
     }
 
     static func phrases(screens: [LayoutScreen], zeroID: UInt32) -> [UInt32: String] {

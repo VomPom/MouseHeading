@@ -13,12 +13,14 @@ struct HeadSample: Equatable {
     var note = ""
 }
 
-/// 读取带头部追踪的耳机。定零只调用一次 `calibrate()`，之后的角度都相对那一帧。
+/// 读取带头部追踪的耳机。定零调用 `calibrate()`，取停稳那一段里最接近平均值的一帧，之后的角度都相对它。
 final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
     var onSample: ((HeadSample) -> Void)?
 
     private let manager = CMHeadphoneMotionManager()
     private var reference: CMAttitude?
+    /// 头停着的时候留下的姿态，只保留大约一个停稳时长。
+    private var recent: [(time: TimeInterval, attitude: CMAttitude)] = []
     private var smoothYaw = 0.0
     private var smoothPitch = 0.0
     private var smoothRoll = 0.0
@@ -43,12 +45,17 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
 
     @discardableResult
     func calibrate() -> Bool {
-        guard let attitude = manager.deviceMotion?.attitude.copy() as? CMAttitude else { return false }
+        var attitudes = recent.map(\.attitude)
+        if attitudes.isEmpty, let current = manager.deviceMotion?.attitude.copy() as? CMAttitude {
+            attitudes = [current]
+        }
+        guard let attitude = representative(attitudes) else { return false }
         reference = attitude
         calibrated = true
         smoothYaw = 0
         smoothPitch = 0
         smoothRoll = 0
+        recent.removeAll()
         if let motion = manager.deviceMotion {
             ingest(motion)
         } else {
@@ -63,6 +70,7 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
         smoothYaw = 0
         smoothPitch = 0
         smoothRoll = 0
+        recent.removeAll()
         emit(note: "")
     }
 
@@ -80,6 +88,7 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
         connected = false
         calibrated = false
         reference = nil
+        recent.removeAll()
         smoothYaw = 0
         smoothPitch = 0
         smoothRoll = 0
@@ -101,6 +110,7 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
     }
 
     private func ingest(_ motion: CMDeviceMotion) {
+        remember(motion)
         guard let relative = motion.attitude.copy() as? CMAttitude else { return }
         guard let reference else {
             emit(note: authorizationNote(), motion: motion)
@@ -131,6 +141,39 @@ final class HeadTracker: NSObject, CMHeadphoneMotionManagerDelegate {
             calibrated: calibrated,
             note: note
         ))
+    }
+
+    private func remember(_ motion: CMDeviceMotion) {
+        let rate = motion.rotationRate
+        let speed = hypot(hypot(rate.x, rate.y), rate.z)
+        guard speed <= HeadTuning.stillSpeed, let copy = motion.attitude.copy() as? CMAttitude else {
+            recent.removeAll()
+            return
+        }
+        recent.append((motion.timestamp, copy))
+        let cutoff = motion.timestamp - HeadTuning.dwell
+        recent.removeAll { $0.time < cutoff }
+    }
+
+    /// 用各帧相对第一帧的角度找平均值，再挑离它最近的那一帧真实姿态。
+    private func representative(_ attitudes: [CMAttitude]) -> CMAttitude? {
+        guard let first = attitudes.first else { return nil }
+        if attitudes.count == 1 { return first.copy() as? CMAttitude }
+        var yaws: [Double] = []
+        var pitches: [Double] = []
+        var kept: [CMAttitude] = []
+        for attitude in attitudes {
+            guard let relative = attitude.copy() as? CMAttitude else { continue }
+            relative.multiply(byInverseOf: first)
+            yaws.append(relative.yaw)
+            pitches.append(relative.pitch)
+            kept.append(attitude)
+        }
+        guard let index = PoseAverage.indexClosestToMean(yaw: yaws, pitch: pitches),
+              kept.indices.contains(index) else {
+            return first.copy() as? CMAttitude
+        }
+        return kept[index].copy() as? CMAttitude
     }
 
     private func authorizationNote() -> String {

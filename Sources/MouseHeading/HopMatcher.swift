@@ -24,6 +24,12 @@ struct HopMatcher {
         lastHopTime = -.infinity
     }
 
+    /// 头已经停住时，返回按滞回规则会认定的那块屏幕。转头过程中返回 nil。
+    func aimedID(yaw: Double, pitch: Double, speed: Double, poses: [ScreenPose]) -> UInt32? {
+        guard speed <= HeadTuning.stillSpeed, !poses.isEmpty else { return nil }
+        return chosenID(yaw: yaw, pitch: pitch, poses: poses)
+    }
+
     /// 需要跳屏时返回目标屏幕；这一帧不该动光标时返回 nil。
     mutating func feed(yaw: Double, pitch: Double, speed: Double, time: TimeInterval, poses: [ScreenPose]) -> UInt32? {
         guard !poses.isEmpty else { return nil }
